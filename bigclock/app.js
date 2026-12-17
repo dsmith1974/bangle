@@ -1,67 +1,139 @@
 // Big Clock for Bangle.js 2.
 // Screen 1: 24-hour time as four huge digits, hours above minutes.
-// Screen 2: ISO 8601 date and time (Z, or +01 in summer time), then day and battery.
-// Swipe left or right to change screen. It goes back to screen 1 when the watch locks.
-// Font: Atkinson Hyperlegible (Next ExtraBold for the digits, Mono ExtraBold for screen 2).
+// Screen 2: day name (e.g. THU) over month-day (e.g. 12-17).
+// Swipe left or right to change screen; it stays on the screen you left it on.
+// Double-press the button to feel what the screen shows in Morse code; any press stops it.
+// A single press opens the app list, as usual.
+// Font: Atkinson Hyperlegible Next ExtraBold.
 {
   const S = require("Storage");
-  const W = 86, H = 84, SIZE = 3 + Math.ceil(W * H / 8);
-  const digit = n => S.read("bigclock.img", n * SIZE, SIZE);
-  const F = S.readJSON("bigclock.fonts.json");
-  const font = n => g.setFontCustom(S.read("bigclock." + n + ".bin"), 32,
-                                    S.read("bigclock." + n + ".w"), F[n].h);
   const DAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
   const p2 = n => ("0" + n).substr(-2);
-  let page = 0, timer;
+  // n-th image from a file of equal-sized Espruino images
+  const img = (file, n) => {
+    const hd = S.read(file, 0, 2);
+    const size = 3 + Math.ceil(hd.charCodeAt(0) * hd.charCodeAt(1) / 8);
+    return S.read(file, n * size, size);
+  };
+  const cfg = S.readJSON("bigclock.json", 1) || {};
+  let page = cfg.page | 0, timer;
 
+  // ---- screens: each draws itself, and says what to buzz and when to redraw
   const clockPage = function(d) {
     const t = p2(d.getHours()) + p2(d.getMinutes());
     for (let i = 0; i < 4; i++)
-      g.drawImage(digit(+t[i]), (i % 2) * 88 + 1, (i >> 1) * 88 + 2);
-    return 60000 - (d.getTime() % 60000);               // next minute
+      g.drawImage(img("bigclock.img", +t[i]), (i % 2) * 88 + 1, (i >> 1) * 88 + 2);
+    return { morse: t.substr(0, 2) + " " + t.substr(2),
+             wait: 60000 - (d.getTime() % 60000) };
   };
 
-  const infoPage = function(d) {
-    const off = -d.getTimezoneOffset();                  // minutes ahead of UTC
-    const zone = off ? (off > 0 ? "+" : "-") + p2(Math.abs(off) / 60 | 0) +
-                       (off % 60 ? ":" + p2(Math.abs(off) % 60) : "") : "Z";
-    const lines = [
-      ["small", d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate())],
-      ["small", "T" + p2(d.getHours()) + ":" + p2(d.getMinutes()) + ":" + p2(d.getSeconds()) + zone],
-      ["big", DAYS[d.getDay()] + " " + E.getBattery() + "%"]
-    ];
-    const gap = (176 - lines.reduce((a, l) => a + F[l[0]].h, 0)) / 4 | 0;
-    let y = gap;
-    g.setFontAlign(0, -1);
-    lines.forEach(l => { font(l[0]); g.drawString(l[1], 88, y); y += F[l[0]].h + gap; });
-    return 1000 - (d.getTime() % 1000);                 // next second
+  const datePage = function(d) {
+    const md = p2(d.getMonth() + 1) + "-" + p2(d.getDate());
+    g.drawImage(img("bigclock.days.img", d.getDay()), 2, 2);
+    const dash = S.read("bigclock.dash.img");
+    const dw = img("bigclock.date.img", 0).charCodeAt(0), dh = dash.charCodeAt(1);
+    let x = (176 - 4 * dw - dash.charCodeAt(0)) >> 1;
+    const y = 88 + ((88 - dh) >> 1);
+    for (let c of md) {
+      const im = c == "-" ? dash : img("bigclock.date.img", +c);
+      g.drawImage(im, x, y);
+      x += im.charCodeAt(0);
+    }
+    const tomorrow = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+    return { morse: DAYS[d.getDay()] + " " + md.replace("-", " "),
+             wait: Math.min(tomorrow - d, 3600000) };
   };
 
-  const PAGES = [clockPage, infoPage];
+  const PAGES = [clockPage, datePage];
+  let shown;
 
   const draw = function() {
     if (timer) clearTimeout(timer);
     g.reset().clear();
-    const wait = PAGES[page](new Date());
-    timer = setTimeout(function() { timer = undefined; draw(); }, wait);
+    shown = PAGES[page](new Date());
+    timer = setTimeout(function() { timer = undefined; draw(); }, shown.wait);
+  };
+
+  // ---- Morse code on the vibration motor. 12 wpm elements, extra space between
+  // letters and words (Farnsworth) so each character is easy to feel.
+  const CODE = {
+    "0": "-----", "1": ".----", "2": "..---", "3": "...--", "4": "....-",
+    "5": ".....", "6": "-....", "7": "--...", "8": "---..", "9": "----.",
+    A: ".-", B: "-...", C: "-.-.", D: "-..", E: ".", F: "..-.", G: "--.",
+    H: "....", I: "..", J: ".---", K: "-.-", L: ".-..", M: "--", N: "-.",
+    O: "---", P: ".--.", Q: "--.-", R: ".-.", S: "...", T: "-", U: "..-",
+    V: "...-", W: ".--", X: "-..-", Y: "-.--", Z: "--.."
+  };
+  const DIT = 100, DAH = 3 * DIT, GAP = DIT, LETTER = 5 * DIT, WORD = 12 * DIT;
+  let morseTimer;
+
+  const stopMorse = function() {
+    if (morseTimer) clearTimeout(morseTimer);
+    morseTimer = undefined;
+    Bangle.buzz(0);
+  };
+
+  const playMorse = function(text) {
+    const steps = [];                         // [buzz ms, silence ms after]
+    text.split(" ").forEach((word, wi, words) => {
+      word.split("").forEach((ch, ci) => {
+        const els = (CODE[ch] || "").split("");
+        els.forEach((e, ei) => {
+          const last = ei == els.length - 1;
+          steps.push([e == "." ? DIT : DAH,
+            !last ? GAP : ci < word.length - 1 ? LETTER : wi < words.length - 1 ? WORD : 0]);
+        });
+      });
+    });
+    let i = 0;
+    const next = function() {
+      if (i >= steps.length) { morseTimer = undefined; return; }
+      const s = steps[i++];
+      Bangle.buzz(s[0], 1);
+      morseTimer = setTimeout(next, s[0] + s[1]);
+    };
+    next();
+  };
+
+  // ---- button: one press = app list, two quick presses = Morse, press during Morse = stop
+  const DOUBLE = 400;                         // ms to wait for a second press
+  let pressTimer, unlockedAt = 0;
+  const onLock = function(locked) { if (!locked) unlockedAt = Date.now(); };
+  const onBtn = function() {
+    if (morseTimer) { stopMorse(); return; }
+    if (pressTimer) {                         // second press
+      clearTimeout(pressTimer); pressTimer = undefined;
+      if (shown) playMorse(shown.morse);
+      return;
+    }
+    // A press that just woke the watch only unlocks it, but can still start a double press.
+    const wake = Date.now() - unlockedAt < 300;
+    pressTimer = setTimeout(function() {
+      pressTimer = undefined;
+      if (!wake) Bangle.showLauncher();
+    }, DOUBLE);
   };
 
   const onSwipe = function(lr) {
-    if (!lr) return;                                     // ignore up/down
+    if (!lr) return;                          // ignore up/down
+    stopMorse();
     page = (page + PAGES.length - lr) % PAGES.length;
+    cfg.page = page;
+    S.writeJSON("bigclock.json", cfg);        // remember it, even after the app list
     draw();
-  };
-  const onLock = function(locked) {
-    if (locked && page) { page = 0; draw(); }
   };
 
   Bangle.on("swipe", onSwipe);
   Bangle.on("lock", onLock);
   Bangle.setUI({
-    mode: "clock",
+    mode: "custom",
+    clock: 1,                                 // still counts as the clock face
+    btn: onBtn,
     remove: function() {
       if (timer) clearTimeout(timer);
-      timer = undefined;
+      if (pressTimer) clearTimeout(pressTimer);
+      timer = pressTimer = undefined;
+      stopMorse();
       Bangle.removeListener("swipe", onSwipe);
       Bangle.removeListener("lock", onLock);
     }

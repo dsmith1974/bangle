@@ -17,26 +17,61 @@ MAX_STRETCH = 1.25       # allow digits up to 25% wider than the font's shape
 
 
 def glyph(ch, font):
-    im = Image.new("L", (600, 600), 0)
+    im = Image.new("L", (400 * len(ch) + 200, 600), 0)
     ImageDraw.Draw(im).text((50, 0), ch, font=font, fill=255)
     return im.crop(im.getbbox())
 
 
-def digit_images(w, h):
+TALL = 1.3               # allow glyphs up to 30% taller than the font's shape
+
+
+def fit_scales(gw, gh, w, h):
+    sx, sy = w / gw, h / gh
+    sy = min(sy, sx * TALL)
+    sx = min(sx, sy * MAX_STRETCH)
+    return sx, sy
+
+
+def to_1bit(im):
+    return im.point(lambda v: 255 if v >= 110 else 0).convert("1")
+
+
+def digit_images(w, h, extra=""):
+    """Digits (plus any extra chars, e.g. '-') scaled alike to fit a w x h cell."""
     font = ImageFont.truetype(FONT, 400)
     gl = {d: glyph(d, font) for d in "0123456789"}
     gh = max(g.height for g in gl.values())
     gw = max(g.width for g in gl.values())
-    scale_y = h / gh
-    scale_x = min(w / gw, scale_y * MAX_STRETCH)
+    sx, sy = fit_scales(gw, gh, w, h)
+    ch = round(gh * sy)                       # actual digit height
     out = {}
     for d, g in gl.items():
-        nw = max(1, round(g.width * scale_x))
-        nh = round(g.height * scale_y)
-        small = g.resize((nw, nh), Image.LANCZOS)
+        nw, nh = max(1, round(g.width * sx)), round(g.height * sy)
+        cell = Image.new("L", (w, ch), 0)
+        cell.paste(g.resize((nw, nh), Image.LANCZOS), ((w - nw) // 2, ch - nh))
+        out[d] = to_1bit(cell)
+    for c, cw in extra:                       # e.g. ("-", 28): centred vertically
+        g = glyph(c, font)
+        nw, nh = max(1, min(cw - 2, round(g.width * sx))), max(2, round(g.height * sy))
+        cell = Image.new("L", (cw, ch), 0)
+        cell.paste(g.resize((nw, nh), Image.LANCZOS), ((cw - nw) // 2, (ch - nh) // 2))
+        out[c] = to_1bit(cell)
+    return out
+
+
+def word_images(words, w, h):
+    """Whole words, all at one scale (set by the widest), each centred in w x h."""
+    font = ImageFont.truetype(FONT, 400)
+    gl = {wd: glyph(wd, font) for wd in words}
+    gw = max(g.width for g in gl.values())
+    gh = max(g.height for g in gl.values())
+    sx, sy = fit_scales(gw, gh, w, h)
+    out = {}
+    for wd, g in gl.items():
+        nw, nh = round(g.width * sx), round(g.height * sy)
         cell = Image.new("L", (w, h), 0)
-        cell.paste(small, ((w - nw) // 2, h - nh))   # sit on the baseline
-        out[d] = cell.point(lambda v: 255 if v >= 110 else 0).convert("1")
+        cell.paste(g.resize((nw, nh), Image.LANCZOS), ((w - nw) // 2, (h - nh) // 2))
+        out[wd] = to_1bit(cell)
     return out
 
 
@@ -81,14 +116,25 @@ def main():
     (OUT / "icon.img").write_bytes(to_espruino(icon))
     icon.convert("L").point(lambda v: 255 - v).save(OUT / "app.png")
 
+    # Screen 2: day name over MM-DD
+    days = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
+    day_im = word_images(days, 172, 84)
+    (OUT / "days.img").write_bytes(b"".join(to_espruino(day_im[d]) for d in days))
+    date_im = digit_images(38, 84, extra=[("-", 24)])
+    (OUT / "date.img").write_bytes(b"".join(to_espruino(date_im[c]) for c in "0123456789"))
+    (OUT / "dash.img").write_bytes(to_espruino(date_im["-"]))
+    print("day", day_im["WED"].size, "date digit", date_im["0"].size, "dash", date_im["-"].size)
+
     pv = OUT / "preview"
     pv.mkdir(exist_ok=True)
     preview(digits, "1820", (255, 255, 255), (0, 0, 0), pv / "dark-1820.png")
     preview(digits, "0120", (0, 0, 0), (255, 255, 255), pv / "light-0120.png")
-    sheet = Image.new("RGB", (SCREEN * 3 * 2 + 40, SCREEN * 3 + 40), (60, 60, 60))
-    sheet.paste(Image.open(pv / "dark-1820.png"), (10, 20))
-    sheet.paste(Image.open(pv / "light-0120.png"), (SCREEN * 3 + 30, 20))
-    sheet.save(pv / "both.png")
+    im = Image.new("1", (SCREEN, SCREEN), 0)
+    im.paste(day_im["WED"], (2, 2))
+    x, y = 2, 88 + (88 - date_im["0"].height) // 2
+    for c in "12-17":
+        im.paste(date_im[c], (x, y)); x += date_im[c].width
+    im.convert("RGB").resize((SCREEN * 3, SCREEN * 3), Image.NEAREST).save(pv / "date-dark.png")
 
 
 if __name__ == "__main__":

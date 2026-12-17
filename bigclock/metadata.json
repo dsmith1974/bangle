@@ -2,8 +2,8 @@
   "id": "bigclock",
   "name": "Big Clock",
   "shortName": "Big Clock",
-  "version": "0.02",
-  "description": "24-hour time as four huge Atkinson Hyperlegible digits, hours above minutes. Swipe left/right for a second screen: ISO 8601 date and time, day and battery.",
+  "version": "0.03",
+  "description": "24-hour time as four huge Atkinson Hyperlegible digits, hours above minutes. Swipe left/right for the day (THU) over month-day (12-17). Double-press the button to feel the screen in Morse code.",
   "icon": "app.png",
   "type": "clock",
   "tags": "clock",
@@ -25,24 +25,21 @@
       "url": "icon.img"
     },
     {
-      "name": "bigclock.fonts.json",
-      "url": "fonts.json"
+      "name": "bigclock.days.img",
+      "url": "days.img"
     },
     {
-      "name": "bigclock.small.bin",
-      "url": "font-small.bin"
+      "name": "bigclock.date.img",
+      "url": "date.img"
     },
     {
-      "name": "bigclock.small.w",
-      "url": "font-small.w"
-    },
+      "name": "bigclock.dash.img",
+      "url": "dash.img"
+    }
+  ],
+  "data": [
     {
-      "name": "bigclock.big.bin",
-      "url": "font-big.bin"
-    },
-    {
-      "name": "bigclock.big.w",
-      "url": "font-big.w"
+      "name": "bigclock.json"
     }
   ]
 }
