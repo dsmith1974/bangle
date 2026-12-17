@@ -96,7 +96,7 @@
   };
 
   // ---- button: one press = app list, two quick presses = Morse, press during Morse = stop
-  const DOUBLE = 400;                         // ms to wait for a second press
+  const DOUBLE = 1500;                        // ms to wait for a second press (his clicks are ~1.2s apart)
   let pressTimer, unlockedAt = 0;
   const onLock = function(locked) { if (!locked) unlockedAt = Date.now(); };
   const onBtn = function() {
