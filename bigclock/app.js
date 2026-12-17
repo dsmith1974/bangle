@@ -2,8 +2,8 @@
 // Screen 1: 24-hour time as four huge digits, hours above minutes.
 // Screen 2: day name (e.g. THU) over month-day (e.g. 12-17).
 // Swipe left or right to change screen; it stays on the screen you left it on.
-// Double-press the button to feel what the screen shows in Morse code; any press stops it.
-// A single press opens the app list, as usual.
+// Press and hold the button (half a second) to feel what the screen shows in Morse code;
+// any press stops it. A quick press opens the app list, as usual.
 // Font: Atkinson Hyperlegible Next ExtraBold.
 {
   const S = require("Storage");
@@ -95,24 +95,24 @@
     next();
   };
 
-  // ---- button: one press = app list, two quick presses = Morse, press during Morse = stop
-  const DOUBLE = 1500;                        // ms to wait for a second press (his clicks are ~1.2s apart)
-  let pressTimer, unlockedAt = 0;
+  // ---- button: quick press = app list, hold = Morse, press during Morse = stop
+  const HOLD = 500;                           // ms held before Morse starts
+  let holdTimer, used = false, unlockedAt = 0;
   const onLock = function(locked) { if (!locked) unlockedAt = Date.now(); };
-  const onBtn = function() {
-    if (morseTimer) { stopMorse(); return; }
-    if (pressTimer) {                         // second press
-      clearTimeout(pressTimer); pressTimer = undefined;
-      if (shown) playMorse(shown.morse);
-      return;
+  const morseNow = function() { stopMorse(); if (shown) playMorse(shown.morse); };
+  const onBtn = function(e) {
+    if (e.state) {                            // pressed
+      used = false;
+      if (morseTimer) { stopMorse(); used = true; return; }
+      // a press that just woke the watch only unlocks it (unless held for Morse)
+      if (Date.now() - unlockedAt < 300) used = true;
+      holdTimer = setTimeout(function() { holdTimer = undefined; used = true; morseNow(); }, HOLD);
+    } else {                                  // released
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = undefined; }
+      if (!used) Bangle.showLauncher();
     }
-    // A press that just woke the watch only unlocks it, but can still start a double press.
-    const wake = Date.now() - unlockedAt < 300;
-    pressTimer = setTimeout(function() {
-      pressTimer = undefined;
-      if (!wake) Bangle.showLauncher();
-    }, DOUBLE);
   };
+  global.bigclockMorse = morseNow;            // lets the computer trigger it for testing
 
   const onSwipe = function(lr) {
     if (!lr) return;                          // ignore up/down
@@ -125,14 +125,16 @@
 
   Bangle.on("swipe", onSwipe);
   Bangle.on("lock", onLock);
+  const btnWatch = setWatch(onBtn, BTN1, { repeat: true, edge: "both", debounce: 25 });
   Bangle.setUI({
     mode: "custom",
     clock: 1,                                 // still counts as the clock face
-    btn: onBtn,
     remove: function() {
       if (timer) clearTimeout(timer);
-      if (pressTimer) clearTimeout(pressTimer);
-      timer = pressTimer = undefined;
+      if (holdTimer) clearTimeout(holdTimer);
+      timer = holdTimer = undefined;
+      clearWatch(btnWatch);
+      delete global.bigclockMorse;
       stopMorse();
       Bangle.removeListener("swipe", onSwipe);
       Bangle.removeListener("lock", onLock);

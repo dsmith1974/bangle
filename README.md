@@ -6,7 +6,7 @@ My own apps for my Bangle.js 2 watch (firmware 2v29).
 
 | Folder | What it is |
 |---|---|
-| `bigclock/` | **Big Clock**: 24-hour time as four huge digits (hours above minutes, e.g. 18 over 20), nothing else on screen. Font: Atkinson Hyperlegible Next ExtraBold (Braille Institute, OFL). Uses the watch's light/dark theme. Set as the default clock. **Swipe left or right** for screen 2: the day (`THU`) over month-day (`12-17`). It stays on whichever screen you left it on. **Double-press the button** to feel the screen in Morse code on the vibration motor (any press stops it); a single press opens the app list. |
+| `bigclock/` | **Big Clock**: 24-hour time as four huge digits (hours above minutes, e.g. 18 over 20), nothing else on screen. Font: Atkinson Hyperlegible Next ExtraBold (Braille Institute, OFL). Uses the watch's light/dark theme. Set as the default clock. **Swipe left or right** for screen 2: the day (`THU`) over month-day (`12-17`). It stays on whichever screen you left it on. **Press and hold the button** (half a second) to feel the screen in Morse code on the vibration motor (any press stops it); a quick press opens the app list. (A double press was tried first but his clicks on the stiff button land ~1.2 s apart.) |
 | `ukdst/` | **UK Summer Time**: a boot file that gives the watch the UK daylight-saving rules, so it switches to BST at 01:00 GMT on the last Sunday in March and back on the last Sunday in October with no phone. |
 
 ## Building
