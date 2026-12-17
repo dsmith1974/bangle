@@ -1,0 +1,17 @@
+{
+  "id": "bigclock",
+  "name": "Big Clock",
+  "shortName": "Big Clock",
+  "version": "0.01",
+  "description": "24-hour time as four huge Atkinson Hyperlegible digits, hours above minutes. Nothing else on screen.",
+  "icon": "app.png",
+  "type": "clock",
+  "tags": "clock",
+  "supports": ["BANGLEJS2"],
+  "allow_emulator": true,
+  "storage": [
+    {"name": "bigclock.app.js", "url": "app.js"},
+    {"name": "bigclock.img", "url": "bigclock.img"},
+    {"name": "bigclock.icon.img", "url": "icon.img"}
+  ]
+}
