@@ -6,7 +6,7 @@ My own apps for my Bangle.js 2 watch (firmware 2v29).
 
 | Folder | What it is |
 |---|---|
-| `bigclock/` | **Big Clock**: 24-hour time as four huge digits (hours above minutes, e.g. 18 over 20), nothing else on screen. Font: Atkinson Hyperlegible Next ExtraBold (Braille Institute, OFL). Uses the watch's light/dark theme. Set as the default clock. |
+| `bigclock/` | **Big Clock**: 24-hour time as four huge digits (hours above minutes, e.g. 18 over 20), nothing else on screen. Font: Atkinson Hyperlegible Next ExtraBold (Braille Institute, OFL). Uses the watch's light/dark theme. Set as the default clock. **Swipe left or right** for screen 2: ISO 8601 date, time with seconds and zone (`Z`, or `+01` in summer time), then day and battery, e.g. `THU 74%` (Atkinson Hyperlegible Mono ExtraBold). It returns to the clock when the watch locks. |
 | `ukdst/` | **UK Summer Time**: a boot file that gives the watch the UK daylight-saving rules, so it switches to BST at 01:00 GMT on the last Sunday in March and back on the last Sunday in October with no phone. |
 
 ## Building
@@ -14,6 +14,7 @@ My own apps for my Bangle.js 2 watch (firmware 2v29).
 ```
 python3 -m venv .venv && .venv/bin/pip install bleak pillow   # once
 .venv/bin/python tools/make_bigclock.py     # redraws the digits, icon and previews
+.venv/bin/python tools/make_infopage.py     # redraws the screen-2 fonts and preview
 ```
 
 Size and stretch are set at the top of `tools/make_bigclock.py` (W, H, MAX_STRETCH). If you change W or H, change them in `bigclock/app.js` too.
@@ -25,6 +26,7 @@ The watch must be awake and **not** connected to the phone (Gadgetbridge or the 
 ```
 .venv/bin/python tools/upload.py bigclock --default-clock
 .venv/bin/python tools/ask.py 'E.getBattery()'      # run any line of JS on the watch
+.venv/bin/python tools/screenshot.py shot.png        # save what's on the watch screen as a PNG
 ```
 
 `upload.py` reads the app's `metadata.json`, writes each file into the watch's storage, writes the `.info` file for the launcher, sets it as the default clock if asked, rebuilds the boot code if the app has a `.boot.js` file, and restarts the clock.

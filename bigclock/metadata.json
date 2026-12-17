@@ -2,16 +2,47 @@
   "id": "bigclock",
   "name": "Big Clock",
   "shortName": "Big Clock",
-  "version": "0.01",
-  "description": "24-hour time as four huge Atkinson Hyperlegible digits, hours above minutes. Nothing else on screen.",
+  "version": "0.02",
+  "description": "24-hour time as four huge Atkinson Hyperlegible digits, hours above minutes. Swipe left/right for a second screen: ISO 8601 date and time, day and battery.",
   "icon": "app.png",
   "type": "clock",
   "tags": "clock",
-  "supports": ["BANGLEJS2"],
+  "supports": [
+    "BANGLEJS2"
+  ],
   "allow_emulator": true,
   "storage": [
-    {"name": "bigclock.app.js", "url": "app.js"},
-    {"name": "bigclock.img", "url": "bigclock.img"},
-    {"name": "bigclock.icon.img", "url": "icon.img"}
+    {
+      "name": "bigclock.app.js",
+      "url": "app.js"
+    },
+    {
+      "name": "bigclock.img",
+      "url": "bigclock.img"
+    },
+    {
+      "name": "bigclock.icon.img",
+      "url": "icon.img"
+    },
+    {
+      "name": "bigclock.fonts.json",
+      "url": "fonts.json"
+    },
+    {
+      "name": "bigclock.small.bin",
+      "url": "font-small.bin"
+    },
+    {
+      "name": "bigclock.small.w",
+      "url": "font-small.w"
+    },
+    {
+      "name": "bigclock.big.bin",
+      "url": "font-big.bin"
+    },
+    {
+      "name": "bigclock.big.w",
+      "url": "font-big.w"
+    }
   ]
 }
