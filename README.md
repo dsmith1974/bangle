@@ -34,3 +34,15 @@ Other ways to install: the Espruino Web IDE (https://www.espruino.com/ide/) in C
 ## Undoing it
 
 Settings → System → Clock on the watch: pick another clock. Or uninstall Big Clock in the App Loader.
+
+## Keeping the time right (no phone)
+
+`tools/settime.py` sets the watch's clock from the NUC's clock, which is kept exact from the internet. It measures the drift first and allows for the Bluetooth delay. A systemd user timer runs it every 2 hours and does nothing if the watch is out of range:
+
+```
+cp tools/bangle-settime.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now bangle-settime.timer
+tail ~/.local/state/bangle-settime.log
+```
+
+UK summer time is handled on the watch by `ukdst/`.

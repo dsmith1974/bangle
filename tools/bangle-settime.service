@@ -1,0 +1,6 @@
+[Unit]
+Description=Set the Bangle.js watch clock from the NUC (if in Bluetooth range)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c '/home/dusmith/work/bangle/.venv/bin/python -W ignore /home/dusmith/work/bangle/tools/settime.py >> /home/dusmith/.local/state/bangle-settime.log 2>&1'
