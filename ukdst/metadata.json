@@ -1,0 +1,11 @@
+{
+  "id": "ukdst",
+  "name": "UK Summer Time",
+  "version": "0.01",
+  "description": "Sets UK daylight saving rules at boot so the clock changes for BST by itself, without a phone.",
+  "type": "bootloader",
+  "supports": ["BANGLEJS2"],
+  "storage": [
+    {"name": "ukdst.boot.js", "url": "boot.js"}
+  ]
+}

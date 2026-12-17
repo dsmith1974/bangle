@@ -31,12 +31,15 @@ def commands(app_dir, default_clock):
             else:
                 cmds.append(f'require("Storage").write({json.dumps(f["name"])},atob("{part}"),{off});')
     info = {"id": app_id, "name": meta["name"], "type": meta.get("type"),
-            "src": f"{app_id}.app.js", "icon": f"{app_id}.icon.img",
+            "src": f"{app_id}.app.js" if meta.get("type") != "bootloader" else None,
+            "icon": f"{app_id}.icon.img" if meta.get("icon") else None,
             "version": meta["version"], "files": ",".join(f["name"] for f in meta["storage"]) + f",{app_id}.info"}
     cmds.append(f'require("Storage").writeJSON("{app_id}.info",{json.dumps(info)});')
     if default_clock:
         cmds.append('var s=require("Storage").readJSON("setting.json",1)||{};'
                     f's.clock="{app_id}.app.js";require("Storage").writeJSON("setting.json",s);')
+    if any(f["name"].endswith(".boot.js") for f in meta["storage"]):
+        cmds.append('eval(require("Storage").read("bootupdate.js"));')   # rebuild the boot code
     cmds.append('print("UPLOAD_OK");load();')
     return cmds
 

@@ -7,6 +7,7 @@ My own apps for my Bangle.js 2 watch (firmware 2v29).
 | Folder | What it is |
 |---|---|
 | `bigclock/` | **Big Clock**: 24-hour time as four huge digits (hours above minutes, e.g. 18 over 20), nothing else on screen. Font: Atkinson Hyperlegible Next ExtraBold (Braille Institute, OFL). Uses the watch's light/dark theme. Set as the default clock. |
+| `ukdst/` | **UK Summer Time**: a boot file that gives the watch the UK daylight-saving rules, so it switches to BST at 01:00 GMT on the last Sunday in March and back on the last Sunday in October with no phone. |
 
 ## Building
 
@@ -26,7 +27,7 @@ The watch must be awake and **not** connected to the phone (Gadgetbridge or the 
 .venv/bin/python tools/ask.py 'E.getBattery()'      # run any line of JS on the watch
 ```
 
-`upload.py` reads the app's `metadata.json`, writes each file into the watch's storage, writes the `.info` file for the launcher, sets it as the default clock if asked, and restarts the clock.
+`upload.py` reads the app's `metadata.json`, writes each file into the watch's storage, writes the `.info` file for the launcher, sets it as the default clock if asked, rebuilds the boot code if the app has a `.boot.js` file, and restarts the clock.
 
 Other ways to install: the Espruino Web IDE (https://www.espruino.com/ide/) in Chrome, or the App Loader (https://banglejs.com/apps/) with a fork of BangleApps. `metadata.json` follows the App Loader format.
 
