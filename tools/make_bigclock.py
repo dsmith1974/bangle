@@ -120,9 +120,10 @@ def main():
     days = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
     day_im = word_images(days, 172, 84)
     (OUT / "days.img").write_bytes(b"".join(to_espruino(day_im[d]) for d in days))
-    date_im = digit_images(38, 84, extra=[("-", 24)])
+    date_im = digit_images(38, 84, extra=[("-", 24), ("%", 52)])
     (OUT / "date.img").write_bytes(b"".join(to_espruino(date_im[c]) for c in "0123456789"))
     (OUT / "dash.img").write_bytes(to_espruino(date_im["-"]))
+    (OUT / "pct.img").write_bytes(to_espruino(date_im["%"]))
     print("day", day_im["WED"].size, "date digit", date_im["0"].size, "dash", date_im["-"].size)
 
     pv = OUT / "preview"

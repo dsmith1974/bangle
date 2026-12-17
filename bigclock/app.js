@@ -1,6 +1,7 @@
 // Big Clock for Bangle.js 2.
 // Screen 1: 24-hour time as four huge digits, hours above minutes.
 // Screen 2: day name (e.g. THU) over month-day (e.g. 12-17).
+// Screen 3: battery gauge with a lightning bolt, over the percentage (e.g. 74%).
 // Swipe left or right to change screen; it stays on the screen you left it on.
 // Press and hold the button (half a second) to feel what the screen shows in Morse code;
 // any press stops it. A quick press opens the app list, as usual.
@@ -44,7 +45,30 @@
              wait: Math.min(tomorrow - d, 3600000) };
   };
 
-  const PAGES = [clockPage, datePage];
+  // draw a string of date-digit images ('-' and '%' too), centred, top at y
+  const drawDigits = function(str, y) {
+    const ims = str.split("").map(c => c == "-" ? S.read("bigclock.dash.img") :
+                  c == "%" ? S.read("bigclock.pct.img") : img("bigclock.date.img", +c));
+    let x = (176 - ims.reduce((a, im) => a + im.charCodeAt(0), 0)) >> 1;
+    ims.forEach(im => { g.drawImage(im, x, y); x += im.charCodeAt(0); });
+  };
+
+  const batteryPage = function(d) {
+    const pct = E.getBattery();
+    // body 4..158 x 8..82, terminal nub on the right
+    g.fillRect(4, 8, 158, 82).clearRect(10, 14, 152, 76);
+    g.fillRect(158, 30, 170, 60);
+    const fill = Math.round(138 * pct / 100);
+    if (fill > 0) g.fillRect(12, 16, 12 + fill, 74);
+    // lightning bolt: background-coloured with a foreground outline,
+    // so it shows on both the full and the empty part of the gauge
+    const bolt = [94,18, 62,50, 82,50, 72,72, 106,40, 86,40, 98,18];
+    g.setColor(g.theme.bg).fillPoly(bolt).setColor(g.theme.fg).drawPoly(bolt, true);
+    drawDigits(pct + "%", 88 + ((88 - 59) >> 1));
+    return { morse: "" + pct, wait: 60000 };
+  };
+
+  const PAGES = [clockPage, datePage, batteryPage];
   let shown;
 
   const draw = function() {
@@ -123,12 +147,17 @@
     draw();
   };
 
+  const onCharging = function() { if (page == 2) draw(); };
+  Bangle.on("charging", onCharging);
   Bangle.on("swipe", onSwipe);
   Bangle.on("lock", onLock);
   const btnWatch = setWatch(onBtn, BTN1, { repeat: true, edge: "both", debounce: 25 });
   Bangle.setUI({
     mode: "custom",
     clock: 1,                                 // still counts as the clock face
+    // Must be given: in custom mode with no btn, the firmware makes the button
+    // reload the clock (load()), which wiped our own button handling. We do it below.
+    btn: function() {},
     remove: function() {
       if (timer) clearTimeout(timer);
       if (holdTimer) clearTimeout(holdTimer);
@@ -137,6 +166,7 @@
       delete global.bigclockMorse;
       stopMorse();
       Bangle.removeListener("swipe", onSwipe);
+      Bangle.removeListener("charging", onCharging);
       Bangle.removeListener("lock", onLock);
     }
   });

@@ -6,7 +6,7 @@ My own apps for my Bangle.js 2 watch (firmware 2v29).
 
 | Folder | What it is |
 |---|---|
-| `bigclock/` | **Big Clock**: 24-hour time as four huge digits (hours above minutes, e.g. 18 over 20), nothing else on screen. Font: Atkinson Hyperlegible Next ExtraBold (Braille Institute, OFL). Uses the watch's light/dark theme. Set as the default clock. **Swipe left or right** for screen 2: the day (`THU`) over month-day (`12-17`). It stays on whichever screen you left it on. **Press and hold the button** (half a second) to feel the screen in Morse code on the vibration motor (any press stops it); a quick press opens the app list. (A double press was tried first but his clicks on the stiff button land ~1.2 s apart.) |
+| `bigclock/` | **Big Clock**: 24-hour time as four huge digits (hours above minutes, e.g. 18 over 20), nothing else on screen. Font: Atkinson Hyperlegible Next ExtraBold (Braille Institute, OFL). Uses the watch's light/dark theme. Set as the default clock. **Swipe left or right** for screen 2: the day (`THU`) over month-day (`12-17`). Swipe again for screen 3: a battery gauge with a lightning bolt, over the percentage (e.g. `64%`). It stays on whichever screen you left it on. Morse read-out of the screen (`playMorse`, 12 wpm elements, Farnsworth gaps) works, and `bigclockMorse()` triggers it over Bluetooth, but **the button trigger does not work yet** (see Known problems). |
 | `ukdst/` | **UK Summer Time**: a boot file that gives the watch the UK daylight-saving rules, so it switches to BST at 01:00 GMT on the last Sunday in March and back on the last Sunday in October with no phone. |
 
 ## Building
@@ -47,3 +47,10 @@ tail ~/.local/state/bangle-settime.log
 ```
 
 UK summer time is handled on the watch by `ukdst/`.
+
+## Known problems
+
+**Button trigger for Morse (17 Dec 2026).** The clock uses `Bangle.setUI({mode:"custom", clock:1, btn: ...})` plus its own `setWatch(BTN1, edge "both")` to tell a quick press from a hold. On firmware 2v29 the button never reaches that watch in practice:
+- with no `btn` option, a press reloaded the clock (all JS globals were wiped right after the press-down), so nothing seemed to happen;
+- with `btn: function(){}`, every press opens the app list at once.
+There is also a native rising-edge watch on BTN1 (D17) that the firmware adds. Things to try next: plain `setWatch` without `setUI`; `Bangle.setUI` with `btnRelease`; watching `Bangle.on("lock")`/press timing on the watch; or reading the 2v29 setUI source.
