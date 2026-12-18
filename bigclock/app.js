@@ -257,15 +257,26 @@
     return { morse: cfg.fixAt ? "FIX " + hm(cfg.fixAt).replace(":", "") : "NO FIX", wait: 60000 };
   };
 
-  // ---- analog face: just two thick hands, no numbers
+  // ---- analog face: two thick hands, no numbers, and a sunrise or sunset mark on the rim
   const hand = function(a, len, w) {          // a: radians clockwise from 12
     const sx = Math.sin(a), cy = -Math.cos(a), px = -cy * w / 2, py = sx * w / 2;
     const tx = 88 + sx * len, ty = 88 + cy * len;
     g.fillPoly([88 + px, 88 + py, tx + px, ty + py, tx - px, ty - py, 88 - px, 88 - py]);
     g.fillCircle(tx, ty, w / 2);
   };
+  // a small sun on the horizon, with an arrow above: up for sunrise, down for sunset
+  const sunMini = function(cx, cy, up) {
+    g.fillCircle(cx, cy + 4, 7).clearRect(cx - 9, cy + 5, cx + 9, cy + 12);
+    g.fillRect(cx - 11, cy + 5, cx + 11, cy + 6);
+    if (up) g.fillPoly([cx, cy - 17, cx - 6, cy - 9, cx + 6, cy - 9]);
+    else g.fillPoly([cx, cy - 9, cx - 6, cy - 17, cx + 6, cy - 17]);
+  };
   const analogPage = function(d) {
     const h = d.getHours() % 12, m = d.getMinutes();
+    // morning: where sunrise falls on the dial; afternoon and evening: sunset
+    const pm = d.getHours() >= 12, st = new Date(sunTimes(d.getTime(), LAT(), LON())[pm ? 1 : 0]);
+    const sa = ((st.getHours() % 12) + st.getMinutes() / 60) / 12 * 2 * Math.PI;
+    sunMini(88 + Math.round(Math.sin(sa) * 70), 88 - Math.round(Math.cos(sa) * 70), !pm);
     hand((h + m / 60) / 12 * 2 * Math.PI, 52, 16);
     hand(m / 60 * 2 * Math.PI, 82, 10);
     g.fillCircle(88, 88, 12);

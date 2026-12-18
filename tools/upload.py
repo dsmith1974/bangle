@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Upload a Bangle.js app straight from this computer over Bluetooth.
 
-Usage: tools/upload.py bigclock [--default-clock] [--name "Bangle.js 1234"]
+Usage: tools/upload.py bigclock [--default-clock] [--name "Bangle.js 1234"] [--address F0:...]
 
 Reads <app>/metadata.json, writes each storage file to the watch, writes the
 .info file so the launcher knows about it, and optionally makes it the
@@ -59,9 +59,10 @@ async def main():
     ap.add_argument("app")
     ap.add_argument("--default-clock", action="store_true")
     ap.add_argument("--name")
+    ap.add_argument("--address", help="connect straight to this address (e.g. when BlueZ already holds a link, so the watch isn't advertising)")
     a = ap.parse_args()
     cmds = commands(ROOT / a.app, a.default_clock)
-    dev = await find(a.name)
+    dev = a.address or await find(a.name)
     reply = bytearray()
     async with BleakClient(dev) as c:
         await c.start_notify(TX, lambda _, d: reply.extend(d))
