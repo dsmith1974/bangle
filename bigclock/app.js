@@ -50,7 +50,7 @@
       x += im.charCodeAt(0);
     }
     const tomorrow = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
-    return { morse: DAYS[d.getDay()] + " " + md.replace("-", " "),
+    return { morse: DAYS[d.getDay()] + " " + md,
              wait: Math.min(tomorrow - d, 3600000) };
   };
 
