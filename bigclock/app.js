@@ -98,16 +98,16 @@
   let morseTimer;
 
   // Screen while sending: the character big on the left, its code as a column on the
-  // right, read top to bottom (dots round, dashes three dots long). Elements are
+  // right, read top to bottom (dots a bit under half a dash long). Elements are
   // outlined, and fill in as each one buzzes.
-  const DOT = 24, DASH = 72, SP = 8, MX = 96;    // sizes in pixels, column left x
+  const EH = 28, DOT = 32, DASH = 72, SP = 6, MX = 96;   // px: element height, widths, gap, column x
   const elY = function(code) {               // top y of each element, column centred
-    let y = (176 - code.length * DOT - SP * (code.length - 1)) >> 1;
-    return code.split("").map(() => { const y0 = y; y += DOT + SP; return y0; });
+    let y = (176 - code.length * EH - SP * (code.length - 1)) >> 1;
+    return code.split("").map(() => { const y0 = y; y += EH + SP; return y0; });
   };
   const drawElement = function(code, i, filled) {
-    const y = elY(code)[i], w = code[i] == "." ? DOT : DASH, r = DOT / 2;
-    const box = { x: MX, y: y, x2: MX + w - 1, y2: y + DOT - 1, r: r };
+    const y = elY(code)[i], w = code[i] == "." ? DOT : DASH, r = EH / 2;
+    const box = { x: MX, y: y, x2: MX + w - 1, y2: y + EH - 1, r: r };
     if (filled) g.fillRect(box);
     else { g.clearRect(box); g.drawRect(box);
            box.x++; box.y++; box.x2--; box.y2--; box.r--; g.drawRect(box); }   // 2px outline
