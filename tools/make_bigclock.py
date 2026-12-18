@@ -152,6 +152,27 @@ def main():
         psheet.paste(c, ((i % 4) * 172, (i // 4) * 64))
     psheet.convert("RGB").save(OUT / "preview" / "prosigns.png")
 
+    # Wadokei: the 12 animals as silhouettes (from Noto Color Emoji, OFL) and their names
+    EMOJI = "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
+    ANIMALS = [("RABBIT", "\U0001F407"), ("DRAGON", "\U0001F409"), ("SNAKE", "\U0001F40D"),
+               ("HORSE", "\U0001F40E"), ("SHEEP", "\U0001F411"), ("MONKEY", "\U0001F412"),
+               ("ROOSTER", "\U0001F413"), ("DOG", "\U0001F415"), ("BOAR", "\U0001F417"),
+               ("RAT", "\U0001F400"), ("OX", "\U0001F402"), ("TIGER", "\U0001F405")]
+    ef = ImageFont.truetype(EMOJI, 109)
+    sil = []
+    for name, e in ANIMALS:
+        im = Image.new("RGBA", (136, 128), (0, 0, 0, 0))
+        ImageDraw.Draw(im).text((0, 0), e, font=ef, embedded_color=True)
+        im = im.crop(im.getbbox())
+        k = min(W / im.width, H / im.height)
+        a = im.split()[3].resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+        cell = Image.new("L", (W, H), 0)
+        cell.paste(a, ((W - a.width) // 2, (H - a.height) // 2))
+        sil.append(to_1bit(cell))
+    (OUT / "ani.img").write_bytes(b"".join(to_espruino(c) for c in sil))
+    names = word_images([n for n, _ in ANIMALS], 172, 34)
+    (OUT / "aname.img").write_bytes(b"".join(to_espruino(names[n]) for n, _ in ANIMALS))
+
     sheet = Image.new("1", (W * 6, H), 0)
     for i, c in enumerate("KMR" + "".join(syms[:3])):
         sheet.paste(abc[c], (i * W, 0))

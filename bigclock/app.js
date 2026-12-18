@@ -9,6 +9,10 @@
 // Screen 5: Morse lookup. A character on the left, its code on the right; swipe up/down
 //   through A-Z, 0-9 and the symbols. Press the button (or tap) to play it over and over,
 //   with a pause between; press again (or tap) to stop. Light stays on.
+// Screen 6: Wadokei, Japanese temporal time. Day (sunrise to sunset) and night are each
+//   six equal hours, numbered 6 5 4 9 8 7, each with its zodiac animal; a bar in thirds
+//   shows progress through the hour. Location starts at Hednesford and is updated by
+//   GPS once a day while walking.
 // Swipe left or right to change screen; it stays on the screen you left it on.
 // The clock takes the button over: a quick press only wakes the watch (light on),
 // a double click buzzes the screen in Morse code, showing each character big with its
@@ -116,8 +120,81 @@
     else playMorse(function() { return LOOK[look]; }, 1000);
   };
 
-  const PAGES = [clockPage, datePage, batteryPage, kochPage, lookupPage];
-  const KOCH_PAGE = 3, LOOK_PAGE = 4;
+  // ---- Wadokei
+  const RAD = Math.PI / 180;
+  // sunrise and sunset (ms, UTC) for the day containing t, at lat/lon (east +)
+  const sunTimes = function(t, lat, lon) {
+    const n = Math.round(t / 864e5 + 2440587.5 - 2451545 + 0.0008);
+    const J = n - lon / 360;
+    const M = (357.5291 + 0.98560028 * J) % 360;
+    const C = 1.9148 * Math.sin(M * RAD) + 0.02 * Math.sin(2 * M * RAD) + 0.0003 * Math.sin(3 * M * RAD);
+    const L = (M + C + 180 + 102.9372) % 360;
+    const Jt = 2451545 + J + 0.0053 * Math.sin(M * RAD) - 0.0069 * Math.sin(2 * L * RAD);
+    const sd = Math.sin(L * RAD) * Math.sin(23.4397 * RAD), cd = Math.cos(Math.asin(sd));
+    let cH = (Math.sin(-0.833 * RAD) - Math.sin(lat * RAD) * sd) / (Math.cos(lat * RAD) * cd);
+    cH = Math.max(-1, Math.min(1, cH));                  // midnight sun / polar night
+    const H = Math.acos(cH) / RAD / 360;
+    return [(Jt - H - 2440587.5) * 864e5, (Jt + H - 2440587.5) * 864e5];
+  };
+  const NUMS = [6, 5, 4, 9, 8, 7];
+  const ANIMALS = ["RABBIT", "DRAGON", "SNAKE", "HORSE", "SHEEP", "MONKEY",
+                   "ROOSTER", "DOG", "BOAR", "RAT", "OX", "TIGER"];
+  const toki = function(t) {                 // which temporal hour, and how far through
+    const lat = cfg.lat || 52.7106, lon = cfg.lon || -2.0003;   // Hednesford by default
+    const a = sunTimes(t - 864e5, lat, lon), b = sunTimes(t, lat, lon), c = sunTimes(t + 864e5, lat, lon);
+    let start, end, night;
+    if (t >= b[0] && t < b[1]) { start = b[0]; end = b[1]; night = 0; }
+    else if (t < b[0]) { start = a[1]; end = b[0]; night = 1; }
+    else { start = b[1]; end = c[0]; night = 1; }
+    const pos = (t - start) / (end - start) * 6, i = Math.min(5, pos | 0);
+    return { i: i, frac: pos - i, animal: night * 6 + i, len: (end - start) / 6 };
+  };
+  const wadoPage = function(d) {
+    const k = toki(d.getTime());
+    g.drawImage(img("bigclock.img", NUMS[k.i]), 0, 2);
+    g.drawImage(img("bigclock.ani.img", k.animal), 90, 2);
+    g.drawImage(img("bigclock.aname.img", k.animal), 2, 90);
+    // progress bar in thirds: whole thirds done are solid, the current one fills smoothly
+    const y0 = 130, y1 = 172, w = 54, sp = 5;
+    for (let j = 0; j < 3; j++) {
+      const x0 = 2 + j * (w + sp), f = Math.max(0, Math.min(1, k.frac * 3 - j));
+      g.drawRect(x0, y0, x0 + w - 1, y1).drawRect(x0 + 1, y0 + 1, x0 + w - 2, y1 - 1);
+      if (f > 0) g.fillRect(x0 + 3, y0 + 3, x0 + 3 + Math.round((w - 7) * f), y1 - 3);
+    }
+    return { morse: NUMS[k.i] + " " + ANIMALS[k.animal],
+             wait: Math.max(5000, Math.min(60000, k.len / 3 / 47)) };   // about a pixel at a time
+  };
+
+  // ---- GPS: once a day, while walking (50+ steps in a minute), up to 3 minutes
+  let stepWin = 0, stepN = 0, gpsTimer;
+  const gpsStop = function() {
+    if (gpsTimer) clearTimeout(gpsTimer);
+    gpsTimer = undefined;
+    Bangle.removeListener("GPS", onGPS);
+    Bangle.setGPSPower(0, "bigclock");
+  };
+  const onGPS = function(f) {
+    if (!f.fix || isNaN(f.lat)) return;
+    cfg.lat = Math.round(f.lat * 1e4) / 1e4; cfg.lon = Math.round(f.lon * 1e4) / 1e4;
+    cfg.fixAt = Date.now();
+    S.writeJSON("bigclock.json", cfg);
+    gpsStop();
+    if (page == WADO_PAGE) draw();
+  };
+  const onStep = function() {
+    const now = Date.now();
+    if (now - stepWin > 60000) { stepWin = now; stepN = 0; }
+    if (++stepN < 50 || gpsTimer) return;
+    if (now - (cfg.fixAt || 0) < 864e5 || now - (cfg.tryAt || 0) < 2 * 3600e3) return;
+    cfg.tryAt = now;
+    S.writeJSON("bigclock.json", cfg);
+    Bangle.on("GPS", onGPS);
+    Bangle.setGPSPower(1, "bigclock");
+    gpsTimer = setTimeout(gpsStop, 180000);
+  };
+
+  const PAGES = [clockPage, datePage, batteryPage, kochPage, lookupPage, wadoPage];
+  const KOCH_PAGE = 3, LOOK_PAGE = 4, WADO_PAGE = 5;
   let shown;
 
   const draw = function() {
@@ -354,6 +431,7 @@
   const onCharging = function() { if (page == 2) draw(); };
   Bangle.on("charging", onCharging);
   Bangle.on("swipe", onSwipe);
+  Bangle.on("step", onStep);
   Bangle.on("touch", onTouch);
   Bangle.on("lock", onLock);
   Bangle.setUI({
@@ -370,6 +448,8 @@
       delete global.bigclockMorse;
       Bangle.setOptions({ btnLoadTimeout: 1500 });
       Bangle.removeListener("swipe", onSwipe);
+      Bangle.removeListener("step", onStep);
+      gpsStop();
       Bangle.removeListener("touch", onTouch);
       Bangle.removeListener("lock", onLock);
       Bangle.removeListener("charging", onCharging);
