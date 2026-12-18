@@ -6,6 +6,9 @@
 //   Swipe up/down to change level; press the button (or tap) to start random
 //   5-character groups from the first <level> Koch characters, shown big as they buzz,
 //   with the light on; press again (or tap) to stop.
+// Screen 5: Morse lookup. A character on the left, its code on the right; swipe up/down
+//   through A-Z, 0-9 and the symbols. Press the button (or tap) to play it over and over,
+//   with a pause between; press again (or tap) to stop. Light stays on.
 // Swipe left or right to change screen; it stays on the screen you left it on.
 // The clock takes the button over: a quick press only wakes the watch (light on),
 // a double click buzzes the screen in Morse code, showing each character big with its
@@ -74,13 +77,14 @@
     return { morse: "" + pct, wait: 60000 };
   };
 
+  const SYMS = ".,/?=+-:;'\"()!&@";          // order of the symbol images in abc.img
   // Koch order as in G4FON / IZ2UUF trainers (40 characters)
   const KOCH = "KMRSUAPTLOWI.NJEF0YV,G5/Q9ZH38B?427C1D6X";
   let level = Math.max(1, Math.min(KOCH.length, cfg.koch || 2));
   const charImg = function(ch) {
     if (ch >= "0" && ch <= "9") return img("bigclock.img", +ch);
     if (ch >= "A" && ch <= "Z") return img("bigclock.abc.img", ch.charCodeAt(0) - 65);
-    return img("bigclock.abc.img", 26 + ".,/?=".indexOf(ch));
+    return img("bigclock.abc.img", 26 + SYMS.indexOf(ch));
   };
   const kochPage = function() {
     drawDigits("" + level, 6);
@@ -93,8 +97,24 @@
     return t;
   };
 
-  const PAGES = [clockPage, datePage, batteryPage, kochPage];
-  const KOCH_PAGE = 3;
+  // Morse lookup: the whole alphabet, numbers, then symbols
+  const LOOK = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" + SYMS;
+  let look = Math.max(0, Math.min(LOOK.length - 1, cfg.look | 0));
+  const lookupPage = function() {
+    const ch = LOOK[look], code = CODE[ch];
+    g.drawImage(charImg(ch), 4, 46);
+    for (let i = 0; i < code.length; i++) drawElement(code, i, true);
+    return { morse: ch, wait: 3600000 };
+  };
+
+  // Koch: endless random groups. Lookup: the shown character, repeated with a pause.
+  const playLook = function() {
+    if (page == KOCH_PAGE) playMorse(kochGroups);
+    else playMorse(function() { return LOOK[look]; }, 1000);
+  };
+
+  const PAGES = [clockPage, datePage, batteryPage, kochPage, lookupPage];
+  const KOCH_PAGE = 3, LOOK_PAGE = 4;
   let shown;
 
   const draw = function() {
@@ -106,7 +126,15 @@
     g.reset().clear();
     shown = PAGES[page](new Date());
     timer = setTimeout(function() { timer = undefined; draw(); }, shown.wait);
+    // the lookup screen keeps the light on (for up to 5 idle minutes); others don't
+    if (lookIdle) clearTimeout(lookIdle);
+    lookIdle = undefined;
+    if (page == LOOK_PAGE) {
+      lightOn();
+      lookIdle = setTimeout(function() { lookIdle = undefined; lightRestore(); }, 300000);
+    } else lightRestore();
   };
+  let lookIdle;
 
   // ---- Morse code on the vibration motor, 20 wpm with standard spacing
   // (dit = 1200 / wpm ms; gaps 1, 3 and 7 dits), the IZ2UUF trainer's default.
@@ -117,9 +145,12 @@
     H: "....", I: "..", J: ".---", K: "-.-", L: ".-..", M: "--", N: "-.",
     O: "---", P: ".--.", Q: "--.-", R: ".-.", S: "...", T: "-", U: "..-",
     V: "...-", W: ".--", X: "-..-", Y: "-.--", Z: "--..",
-    ".": ".-.-.-", ",": "--..--", "/": "-..-.", "?": "..--..", "=": "-...-"
+    ".": ".-.-.-", ",": "--..--", "/": "-..-.", "?": "..--..", "=": "-...-",
+    "+": ".-.-.", "-": "-....-", ":": "---...", ";": "-.-.-.", "'": ".----.",
+    "\"": ".-..-.", "(": "-.--.", ")": "-.--.-", "!": "-.-.--", "&": ".-...", "@": ".--.-."
   };
   const WPM = 20, DIT = 1200 / WPM, DAH = 3 * DIT, GAP = DIT, LETTER = 3 * DIT, WORD = 7 * DIT;
+  const DOT_BUZZ = 1.5 * DIT;   // dots buzz a bit longer than a dit, to be felt (timing unchanged)
   let morseTimer;
 
   // Screen while sending: the character big on the left, its code as a column on the
@@ -172,7 +203,7 @@
 
   // text: a string, or a function giving the next group (trainer: runs until stopped,
   // or 10 minutes at most)
-  const playMorse = function(text) {
+  const playMorse = function(text, pause) {   // pause: ms between repeats (keeps the screen)
     const more = typeof text == "function" ? text : undefined;
     const until = Date.now() + 600000;
     // steps: { ch, code, i (element), on, off }; ch "" = a word gap
@@ -199,7 +230,7 @@
     };
     const next = function() {
       if (n >= steps.length && more && Date.now() < until) {   // next training group
-        steps = [{ ch: "", on: 0, off: WORD }]; n = 0;
+        steps = [{ ch: "", on: 0, off: pause || WORD, hold: !!pause }]; n = 0;
         add(more());
       }
       if (n >= steps.length) {                // done: back to the normal screen
@@ -208,9 +239,9 @@
       }
       const s = steps[n++];
       if (due === undefined) due = Date.now();
-      if (s.on) Bangle.buzz(s.on, 1);         // buzz first, draw while it buzzes
+      if (s.on) Bangle.buzz(s.on == DIT ? DOT_BUZZ : s.on, 1);   // buzz first, draw while it buzzes
       after(s.on + s.off);
-      if (!s.ch) drawChar("");
+      if (!s.ch) { if (!s.hold) drawChar(""); }
       else {
         if (s.i == 0) drawChar(s.ch, s.code);
         drawElement(s.code, s.i, true);
@@ -232,9 +263,9 @@
     clearTimers();
     if (!e.state) return;                     // released
     if (morseTimer) { stopMorse(); lastPress = 0; return; }   // any press stops Morse
-    if (page == KOCH_PAGE) {                  // Koch screen: one press starts training
+    if (page == KOCH_PAGE || page == LOOK_PAGE) {   // one press: train / feel the character
       lastPress = 0;
-      playMorse(kochGroups);
+      playLook();
       longTimer = setTimeout(function() { longTimer = undefined; stopMorse(); Bangle.showLauncher(); }, LONG);
       return;
     }
@@ -258,17 +289,21 @@
 
   const onTouch = function() {
     if (morseTimer) stopMorse();
-    else if (page == KOCH_PAGE) playMorse(kochGroups);
+    else if (page == LOOK_PAGE || page == KOCH_PAGE) playLook();
   };
 
   const onSwipe = function(lr, ud) {
-    if (!lr) {                                // up/down: Koch level
-      if (page == KOCH_PAGE && ud && !morseTimer) {
+    if (!lr) {                                // up/down: Koch level, or lookup character
+      if (!ud || morseTimer) return;
+      if (page == KOCH_PAGE) {
         level = Math.max(1, Math.min(KOCH.length, level - ud));   // swipe up = harder
         cfg.koch = level;
-        S.writeJSON("bigclock.json", cfg);
-        draw();
-      }
+      } else if (page == LOOK_PAGE) {
+        look = (look - ud + LOOK.length) % LOOK.length;           // swipe up = next
+        cfg.look = look;
+      } else return;
+      S.writeJSON("bigclock.json", cfg);
+      draw();
       return;
     }
     stopMorse();
@@ -291,6 +326,8 @@
       timer = undefined;
       clearTimers();
       stopMorse();
+      if (lookIdle) clearTimeout(lookIdle);
+      lightRestore();
       clearWatch(btnWatch);
       delete global.bigclockMorse;
       Bangle.setOptions({ btnLoadTimeout: 1500 });

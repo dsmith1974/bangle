@@ -132,7 +132,7 @@ def main():
     # Morse read-out: big A-Z, the same size as the clock digits (one scale for all)
     # then the Koch symbols . , / ? = at the same scale as the letters (indices 26-30)
     letters = [chr(c) for c in range(65, 91)]
-    syms = list(".,/?=")
+    syms = list(".,/?=+-:;'\"()!&@")
     abc = word_images(letters, W, H)
     abc.update(word_images(syms, W, H, scale_from=letters, boost=2.2))
     (OUT / "abc.img").write_bytes(b"".join(to_espruino(abc[c]) for c in letters + syms))
