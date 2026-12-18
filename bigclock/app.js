@@ -9,10 +9,14 @@
 // Screen 5: Morse lookup. A character on the left, its code on the right; swipe up/down
 //   through A-Z, 0-9 and the symbols. Press the button (or tap) to play it over and over,
 //   with a pause between; press again (or tap) to stop. Light stays on.
-// Screen 6: Wadokei, Japanese temporal time. Day (sunrise to sunset) and night are each
+// Screen 6: Wadokei, Japanese temporal time. Day (dawn to dusk twilight, sun 7.36 deg
+//   below the horizon as in Edo-period practice) and night are each
 //   six equal hours, numbered 6 5 4 9 8 7, each with its zodiac animal; a bar in thirds
 //   shows progress through the hour. Location starts at Hednesford and is updated by
 //   GPS once a day while walking.
+// Also: sunrise/sunset times, moon phase, and the last GPS fix.
+// Screen order (swipe left from the clock): analog face, date, sun, moon, wadokei, battery, GPS,
+// Koch, lookup.
 // Swipe left or right to change screen; it stays on the screen you left it on.
 // The clock takes the button over: a quick press only wakes the watch (light on),
 // a double click buzzes the screen in Morse code, showing each character big with its
@@ -61,7 +65,8 @@
   // draw a string of date-digit images ('-' and '%' too), centred, top at y
   const drawDigits = function(str, y) {
     const ims = str.split("").map(c => c == "-" ? S.read("bigclock.dash.img") :
-                  c == "%" ? S.read("bigclock.pct.img") : img("bigclock.date.img", +c));
+                  c == "%" ? S.read("bigclock.pct.img") : c == ":" ? S.read("bigclock.colon.img") :
+                  img("bigclock.date.img", +c));
     let x = (176 - ims.reduce((a, im) => a + im.charCodeAt(0), 0)) >> 1;
     ims.forEach(im => { g.drawImage(im, x, y); x += im.charCodeAt(0); });
   };
@@ -122,8 +127,9 @@
 
   // ---- Wadokei
   const RAD = Math.PI / 180;
+  const LAT = () => cfg.lat || 52.7106, LON = () => cfg.lon || -2.0003;   // Hednesford default
   // sunrise and sunset (ms, UTC) for the day containing t, at lat/lon (east +)
-  const sunTimes = function(t, lat, lon) {
+  const sunTimes = function(t, lat, lon, alt) {   // alt: sun's altitude in degrees
     const n = Math.round(t / 864e5 + 2440587.5 - 2451545 + 0.0008);
     const J = n - lon / 360;
     const M = (357.5291 + 0.98560028 * J) % 360;
@@ -131,7 +137,7 @@
     const L = (M + C + 180 + 102.9372) % 360;
     const Jt = 2451545 + J + 0.0053 * Math.sin(M * RAD) - 0.0069 * Math.sin(2 * L * RAD);
     const sd = Math.sin(L * RAD) * Math.sin(23.4397 * RAD), cd = Math.cos(Math.asin(sd));
-    let cH = (Math.sin(-0.833 * RAD) - Math.sin(lat * RAD) * sd) / (Math.cos(lat * RAD) * cd);
+    let cH = (Math.sin((alt || -0.833) * RAD) - Math.sin(lat * RAD) * sd) / (Math.cos(lat * RAD) * cd);
     cH = Math.max(-1, Math.min(1, cH));                  // midnight sun / polar night
     const H = Math.acos(cH) / RAD / 360;
     return [(Jt - H - 2440587.5) * 864e5, (Jt + H - 2440587.5) * 864e5];
@@ -140,8 +146,8 @@
   const ANIMALS = ["RABBIT", "DRAGON", "SNAKE", "HORSE", "SHEEP", "MONKEY",
                    "ROOSTER", "DOG", "BOAR", "RAT", "OX", "TIGER"];
   const toki = function(t) {                 // which temporal hour, and how far through
-    const lat = cfg.lat || 52.7106, lon = cfg.lon || -2.0003;   // Hednesford by default
-    const a = sunTimes(t - 864e5, lat, lon), b = sunTimes(t, lat, lon), c = sunTimes(t + 864e5, lat, lon);
+    const lat = LAT(), lon = LON(), TW = -7.36;   // Edo dawn/dusk: sun 7 deg 21 min below
+    const a = sunTimes(t - 864e5, lat, lon, TW), b = sunTimes(t, lat, lon, TW), c = sunTimes(t + 864e5, lat, lon, TW);
     let start, end, night;
     if (t >= b[0] && t < b[1]) { start = b[0]; end = b[1]; night = 0; }
     else if (t < b[0]) { start = a[1]; end = b[0]; night = 1; }
@@ -179,7 +185,7 @@
     cfg.fixAt = Date.now();
     S.writeJSON("bigclock.json", cfg);
     gpsStop();
-    if (page == WADO_PAGE) draw();
+    if (page == WADO_PAGE || page == GPS_PAGE) draw();
   };
   const onStep = function() {
     const now = Date.now();
@@ -193,8 +199,84 @@
     gpsTimer = setTimeout(gpsStop, 180000);
   };
 
-  const PAGES = [clockPage, datePage, batteryPage, kochPage, lookupPage, wadoPage];
-  const KOCH_PAGE = 3, LOOK_PAGE = 4, WADO_PAGE = 5;
+  // ---- text in the mid font (24 x 36 cells), centred, top at y
+  const MID = " %-.0123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const midText = function(str, y) {
+    let x = (176 - 24 * str.length) >> 1;
+    for (let c of str) { const i = MID.indexOf(c); if (i > 0) g.drawImage(img("bigclock.mid.img", i), x, y); x += 24; }
+  };
+  const hm = t => { const d = new Date(t); return p2(d.getHours()) + ":" + p2(d.getMinutes()); };
+
+  // ---- sunrise and sunset (the real ones, for daylight)
+  const sunIcon = function(cx, y, up) {       // half sun on a horizon, with an arrow
+    g.fillCircle(cx, y + 20, 12).clearRect(cx - 14, y + 21, cx + 14, y + 26);
+    g.fillRect(cx - 40, y + 21, cx + 40, y + 23);
+    const ax = cx + 26;
+    if (up) g.fillPoly([ax, y, ax - 8, y + 10, ax + 8, y + 10]).fillRect(ax - 2, y + 10, ax + 2, y + 18);
+    else g.fillPoly([ax, y + 18, ax - 8, y + 8, ax + 8, y + 8]).fillRect(ax - 2, y, ax + 2, y + 8);
+  };
+  const sunPage = function(d) {
+    const st = sunTimes(d.getTime(), LAT(), LON());
+    sunIcon(88, 2, true);
+    drawDigits(hm(st[0]), 28);
+    sunIcon(88, 90, false);
+    drawDigits(hm(st[1]), 116);
+    return { morse: "UP " + hm(st[0]).replace(":", "") + " DOWN " + hm(st[1]).replace(":", ""),
+             wait: 3600000 };
+  };
+
+  // ---- moon phase (mean synodic month from the new moon of 6 Jan 2000, 18:14 UTC)
+  const moonPage = function(d) {
+    const P = 29.530588853;
+    const age = ((d.getTime() / 864e5 + 2440587.5 - 2451550.26) % P + P) % P, p = age / P;
+    const lit = Math.round((1 - Math.cos(2 * Math.PI * p)) / 2 * 100);
+    const cx = 88, cy = 60, r = 56;
+    g.drawCircle(cx, cy, r).drawCircle(cx, cy, r - 1);
+    for (let y = -r + 1; y < r; y++) {        // the lit part, row by row
+      const w = Math.sqrt(r * r - y * y);
+      let x0, x1;
+      if (p < 0.5) { x0 = w * Math.cos(2 * Math.PI * p); x1 = w; }          // waxing: right side
+      else { x0 = -w; x1 = w * Math.cos(2 * Math.PI * (p - 0.5)); }         // waning: left side
+      if (x1 > x0) g.drawLine(cx + Math.round(x0), cy + y, cx + Math.round(x1), cy + y);
+    }
+    const word = lit >= 99 ? "FULL" : lit <= 1 ? "NEW" : p < 0.5 ? "WAX" : "WANE";
+    midText(word + " " + lit + "%", 132);
+    return { morse: word + " " + lit, wait: 600000 };
+  };
+
+  // ---- last GPS fix
+  const gpsPage = function() {
+    const ll = (v, a, b) => Math.abs(v).toFixed(3) + (v < 0 ? b : a);
+    if (cfg.fixAt) {
+      const f = new Date(cfg.fixAt);
+      midText(p2(f.getMonth() + 1) + "-" + p2(f.getDate()), 2);
+      midText(hm(cfg.fixAt), 46);
+    } else { midText("NO FIX", 2); midText("YET", 46); }
+    midText(ll(LAT(), "N", "S"), 92);
+    midText(ll(LON(), "E", "W"), 136);
+    return { morse: cfg.fixAt ? "FIX " + hm(cfg.fixAt).replace(":", "") : "NO FIX", wait: 60000 };
+  };
+
+  // ---- analog face: just two thick hands, no numbers
+  const hand = function(a, len, w) {          // a: radians clockwise from 12
+    const sx = Math.sin(a), cy = -Math.cos(a), px = -cy * w / 2, py = sx * w / 2;
+    const tx = 88 + sx * len, ty = 88 + cy * len;
+    g.fillPoly([88 + px, 88 + py, tx + px, ty + py, tx - px, ty - py, 88 - px, 88 - py]);
+    g.fillCircle(tx, ty, w / 2);
+  };
+  const analogPage = function(d) {
+    const h = d.getHours() % 12, m = d.getMinutes();
+    hand((h + m / 60) / 12 * 2 * Math.PI, 52, 16);
+    hand(m / 60 * 2 * Math.PI, 82, 10);
+    g.fillCircle(88, 88, 12);
+    return { morse: p2(d.getHours()) + " " + p2(m), wait: 60000 - (d.getTime() % 60000) };
+  };
+
+  const PAGES = [clockPage, analogPage, datePage, sunPage, moonPage, wadoPage, batteryPage, gpsPage,
+                 kochPage, lookupPage];
+  const KOCH_PAGE = PAGES.indexOf(kochPage), LOOK_PAGE = PAGES.indexOf(lookupPage),
+        WADO_PAGE = PAGES.indexOf(wadoPage), BATT_PAGE = PAGES.indexOf(batteryPage),
+        GPS_PAGE = PAGES.indexOf(gpsPage);
   let shown;
 
   const draw = function() {
@@ -203,6 +285,7 @@
       timer = setTimeout(function() { timer = undefined; draw(); }, 1000);
       return;
     }
+    if (page >= PAGES.length) page = 0;
     g.reset().clear();
     shown = PAGES[page](new Date());
     timer = setTimeout(function() { timer = undefined; draw(); }, shown.wait);
@@ -428,7 +511,7 @@
     draw();
   };
 
-  const onCharging = function() { if (page == 2) draw(); };
+  const onCharging = function() { if (page == BATT_PAGE) draw(); };
   Bangle.on("charging", onCharging);
   Bangle.on("swipe", onSwipe);
   Bangle.on("step", onStep);

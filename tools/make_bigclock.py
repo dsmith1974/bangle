@@ -78,6 +78,32 @@ def word_images(words, w, h, scale_from=None, boost=1.0):
     return out
 
 
+MID_CHARS = " %-.0123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def mid_font(cw=24, ch=36):
+    """Monospaced cells for text lines: caps, digits and - . : %, all sharing a baseline."""
+    font = ImageFont.truetype(FONT, 400)
+    ims = {}
+    for c in MID_CHARS:
+        im = Image.new("L", (600, 600), 0)
+        ImageDraw.Draw(im).text((100, 0), c, font=font, fill=255)
+        ims[c] = im
+    _, top, _, bot = ims["H"].getbbox()                    # cap height band
+    band = {c: im.crop((0, top, 600, bot)) for c, im in ims.items()}
+    k = ch / (bot - top)
+    out = {}
+    for c, im in band.items():
+        cell = Image.new("L", (cw, ch), 0)
+        bb = im.getbbox()
+        if bb:
+            g = im.crop((bb[0], 0, bb[2], im.height))
+            nw = min(cw - 5, max(1, round(g.width * k)))     # squeeze W, M, %; keep a gap
+            cell.paste(g.resize((nw, ch), Image.LANCZOS), ((cw - nw) // 2, 0))
+        out[c] = to_1bit(cell)
+    return out
+
+
 def to_espruino(im):
     """Espruino image string: width, height, bpp, then rows of bits MSB first."""
     w, h = im.size
@@ -123,10 +149,11 @@ def main():
     days = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
     day_im = word_images(days, 172, 84)
     (OUT / "days.img").write_bytes(b"".join(to_espruino(day_im[d]) for d in days))
-    date_im = digit_images(38, 84, extra=[("-", 24), ("%", 52)])
+    date_im = digit_images(38, 84, extra=[("-", 24), ("%", 52), (":", 20)])
     (OUT / "date.img").write_bytes(b"".join(to_espruino(date_im[c]) for c in "0123456789"))
     (OUT / "dash.img").write_bytes(to_espruino(date_im["-"]))
     (OUT / "pct.img").write_bytes(to_espruino(date_im["%"]))
+    (OUT / "colon.img").write_bytes(to_espruino(date_im[":"]))
     print("day", day_im["WED"].size, "date digit", date_im["0"].size, "dash", date_im["-"].size)
 
     # Morse read-out: big A-Z, the same size as the clock digits (one scale for all)
@@ -172,6 +199,14 @@ def main():
     (OUT / "ani.img").write_bytes(b"".join(to_espruino(c) for c in sil))
     names = word_images([n for n, _ in ANIMALS], 172, 34)
     (OUT / "aname.img").write_bytes(b"".join(to_espruino(names[n]) for n, _ in ANIMALS))
+
+    mid = mid_font()
+    (OUT / "mid.img").write_bytes(b"".join(to_espruino(mid[c]) for c in MID_CHARS))
+    line = Image.new("1", (24 * 7, 36 * 3), 0)
+    for r, t in enumerate(["52.711N", "WAX 45%", "12-18"]):
+        for i, c in enumerate(t):
+            line.paste(mid[c], (i * 24, r * 36))
+    line.convert("RGB").resize((24 * 7 * 2, 216), Image.NEAREST).save(OUT / "preview" / "mid.png")
 
     sheet = Image.new("1", (W * 6, H), 0)
     for i, c in enumerate("KMR" + "".join(syms[:3])):
