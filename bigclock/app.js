@@ -3,8 +3,9 @@
 // Screen 2: day name (e.g. THU) over month-day (e.g. 12-17).
 // Screen 3: battery gauge with a lightning bolt, over the percentage (e.g. 74%).
 // Swipe left or right to change screen; it stays on the screen you left it on.
-// Press and hold the button (half a second) to feel what the screen shows in Morse code;
-// any press stops it. A quick press opens the app list, as usual.
+// The clock takes the button over: a quick press only wakes the watch (light on),
+// hold half a second to feel the screen in Morse code (any press stops it),
+// hold 3 seconds for the app list. The widget bar is hidden.
 // Font: Atkinson Hyperlegible Next ExtraBold.
 {
   const S = require("Storage");
@@ -119,24 +120,32 @@
     next();
   };
 
-  // ---- button: quick press = app list, hold = Morse, press during Morse = stop
-  const HOLD = 500;                           // ms held before Morse starts
-  let holdTimer, used = false, unlockedAt = 0;
-  const onLock = function(locked) { if (!locked) unlockedAt = Date.now(); };
+  // ---- button (taken over from the firmware's own handling)
+  const HOLD = 500, LONG = 3000;              // ms: Morse, app list
+  let holdTimer, longTimer;
   const morseNow = function() { stopMorse(); if (shown) playMorse(shown.morse); };
+  const clearTimers = function() {
+    if (holdTimer) clearTimeout(holdTimer);
+    if (longTimer) clearTimeout(longTimer);
+    holdTimer = longTimer = undefined;
+  };
   const onBtn = function(e) {
-    if (e.state) {                            // pressed
-      used = false;
-      if (morseTimer) { stopMorse(); used = true; return; }
-      // a press that just woke the watch only unlocks it (unless held for Morse)
-      if (Date.now() - unlockedAt < 300) used = true;
-      holdTimer = setTimeout(function() { holdTimer = undefined; used = true; morseNow(); }, HOLD);
-    } else {                                  // released
-      if (holdTimer) { clearTimeout(holdTimer); holdTimer = undefined; }
-      if (!used) Bangle.showLauncher();
-    }
+    clearTimers();
+    if (!e.state) return;                     // released: nothing more to do
+    if (morseTimer) { stopMorse(); return; }  // a press during Morse just stops it
+    holdTimer = setTimeout(function() { holdTimer = undefined; morseNow(); }, HOLD);
+    longTimer = setTimeout(function() { longTimer = undefined; stopMorse(); Bangle.showLauncher(); }, LONG);
   };
   global.bigclockMorse = morseNow;            // lets the computer trigger it for testing
+
+  // ---- no widget bar: stop any loaded widgets drawing, and redraw over them on wake
+  const hideWidgets = function() {
+    if (global.WIDGETS) for (let k in WIDGETS) { WIDGETS[k].draw = function() {}; WIDGETS[k].width = 0; }
+    Bangle.drawWidgets = function() {};
+  };
+  const onLock = function(locked) {
+    if (!locked) { hideWidgets(); setTimeout(draw, 50); }
+  };
 
   const onSwipe = function(lr) {
     if (!lr) return;                          // ignore up/down
@@ -151,24 +160,29 @@
   Bangle.on("charging", onCharging);
   Bangle.on("swipe", onSwipe);
   Bangle.on("lock", onLock);
-  const btnWatch = setWatch(onBtn, BTN1, { repeat: true, edge: "both", debounce: 25 });
   Bangle.setUI({
     mode: "custom",
     clock: 1,                                 // still counts as the clock face
-    // Must be given: in custom mode with no btn, the firmware makes the button
-    // reload the clock (load()), which wiped our own button handling. We do it below.
-    btn: function() {},
     remove: function() {
       if (timer) clearTimeout(timer);
-      if (holdTimer) clearTimeout(holdTimer);
-      timer = holdTimer = undefined;
+      timer = undefined;
+      clearTimers();
+      stopMorse();
       clearWatch(btnWatch);
       delete global.bigclockMorse;
-      stopMorse();
+      Bangle.setOptions({ btnLoadTimeout: 1500 });
       Bangle.removeListener("swipe", onSwipe);
-      Bangle.removeListener("charging", onCharging);
       Bangle.removeListener("lock", onLock);
+      Bangle.removeListener("charging", onCharging);
     }
   });
+  // Take the button: remove every other watch on it (setUI's and the firmware's),
+  // and stop a long hold reloading the clock.
+  const btnWatch = setWatch(onBtn, BTN1, { repeat: true, edge: "both", debounce: 25 });
+  const WS = global["\xff"].watches;
+  for (let id in WS)
+    if (WS[id] && ("" + WS[id].pin) == ("" + BTN1) && +id != btnWatch) clearWatch(+id);
+  Bangle.setOptions({ btnLoadTimeout: 0 });
+  hideWidgets();
   draw();
 }
