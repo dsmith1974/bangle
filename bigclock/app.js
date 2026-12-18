@@ -97,26 +97,26 @@
   const DIT = 100, DAH = 3 * DIT, GAP = DIT, LETTER = 5 * DIT, WORD = 12 * DIT;
   let morseTimer;
 
-  // Screen while sending: the character big at the top, its code underneath.
-  // Elements are outlined, and fill in as each one buzzes.
-  const DOT = 16, DASH = 30, SP = 6, MY = 132;   // sizes in pixels, row centre y
-  const elX = function(code) {               // left x of each element, centred
-    const w = code.split("").reduce((a, e) => a + (e == "." ? DOT : DASH), 0) + SP * (code.length - 1);
-    let x = (176 - w) >> 1;
-    return code.split("").map(e => { const x0 = x; x += (e == "." ? DOT : DASH) + SP; return x0; });
+  // Screen while sending: the character big on the left, its code as a column on the
+  // right, read top to bottom (dots round, dashes three dots long). Elements are
+  // outlined, and fill in as each one buzzes.
+  const DOT = 24, DASH = 72, SP = 8, MX = 96;    // sizes in pixels, column left x
+  const elY = function(code) {               // top y of each element, column centred
+    let y = (176 - code.length * DOT - SP * (code.length - 1)) >> 1;
+    return code.split("").map(() => { const y0 = y; y += DOT + SP; return y0; });
   };
   const drawElement = function(code, i, filled) {
-    const x = elX(code)[i], w = code[i] == "." ? DOT : DASH, r = DOT / 2;
-    const y0 = MY - r, y1 = MY + r - 1;
-    if (filled) g.fillRect({ x: x, y: y0, x2: x + w - 1, y2: y1, r: r });
-    else { g.clearRect({ x: x, y: y0, x2: x + w - 1, y2: y1, r: r });
-           g.drawRect({ x: x, y: y0, x2: x + w - 1, y2: y1, r: r }); }
+    const y = elY(code)[i], w = code[i] == "." ? DOT : DASH, r = DOT / 2;
+    const box = { x: MX, y: y, x2: MX + w - 1, y2: y + DOT - 1, r: r };
+    if (filled) g.fillRect(box);
+    else { g.clearRect(box); g.drawRect(box);
+           box.x++; box.y++; box.x2--; box.y2--; box.r--; g.drawRect(box); }   // 2px outline
   };
   const drawChar = function(ch, code) {
     g.reset().clear();
     if (!ch) return;                          // word gap: blank screen
     const im = ch >= "A" ? img("bigclock.abc.img", ch.charCodeAt(0) - 65) : img("bigclock.img", +ch);
-    g.drawImage(im, 45, 8);
+    g.drawImage(im, 4, 46);
     for (let i = 0; i < code.length; i++) drawElement(code, i, false);
   };
 
