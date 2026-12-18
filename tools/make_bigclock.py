@@ -136,6 +136,22 @@ def main():
     abc = word_images(letters, W, H)
     abc.update(word_images(syms, W, H, scale_from=letters, boost=2.2))
     (OUT / "abc.img").write_bytes(b"".join(to_espruino(abc[c]) for c in letters + syms))
+    # prosign names with an overbar, 172 x 64, for the Morse lookup screen
+    pros = ["AR", "AS", "BK", "BT", "CL", "CT", "KN", "SK", "SN", "SOS", "HH"]
+    pro_im = word_images(pros, 172, 50)
+    out = []
+    for p in pros:
+        cell = Image.new("1", (172, 64), 0)
+        cell.paste(pro_im[p], (0, 14))
+        x0, y0, x1, y1 = cell.getbbox()
+        ImageDraw.Draw(cell).rectangle((x0, 2, x1 - 1, 8), fill=1)      # the overbar
+        out.append(cell)
+    (OUT / "pro.img").write_bytes(b"".join(to_espruino(c) for c in out))
+    psheet = Image.new("1", (172 * 4, 64 * 3), 0)
+    for i, c in enumerate(out):
+        psheet.paste(c, ((i % 4) * 172, (i // 4) * 64))
+    psheet.convert("RGB").save(OUT / "preview" / "prosigns.png")
+
     sheet = Image.new("1", (W * 6, H), 0)
     for i, c in enumerate("KMR" + "".join(syms[:3])):
         sheet.paste(abc[c], (i * W, 0))

@@ -97,14 +97,17 @@
     return t;
   };
 
-  // Morse lookup: the whole alphabet, numbers, then symbols
-  const LOOK = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" + SYMS;
+  // Morse lookup: the whole alphabet, numbers, symbols, then prosigns.
+  // A prosign is a token like "<SK>": its letters sent run together as one character.
+  const PROS = ["AR", "AS", "BK", "BT", "CL", "CT", "KN", "SK", "SN", "SOS", "HH"];
+  const LOOK = ("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" + SYMS).split("")
+               .concat(PROS.map(p => "<" + p + ">"));
   let look = Math.max(0, Math.min(LOOK.length - 1, cfg.look | 0));
   const lookupPage = function() {
-    const ch = LOOK[look], code = CODE[ch];
-    g.drawImage(charImg(ch), 4, 46);
-    for (let i = 0; i < code.length; i++) drawElement(code, i, true);
-    return { morse: ch, wait: 3600000 };
+    const tok = LOOK[look];
+    drawLabel(tok);
+    for (let i = 0; i < CODE[tok].length; i++) drawElement(tok, i, true);
+    return { morse: tok, wait: 3600000 };
   };
 
   // Koch: endless random groups. Lookup: the shown character, repeated with a pause.
@@ -149,32 +152,62 @@
     "+": ".-.-.", "-": "-....-", ":": "---...", ";": "-.-.-.", "'": ".----.",
     "\"": ".-..-.", "(": "-.--.", ")": "-.--.-", "!": "-.-.--", "&": ".-...", "@": ".--.-."
   };
+  PROS.forEach(p => { CODE["<" + p + ">"] = p.split("").map(c => CODE[c]).join(""); });
   const WPM = 20, DIT = 1200 / WPM, DAH = 3 * DIT, GAP = DIT, LETTER = 3 * DIT, WORD = 7 * DIT;
   const DOT_BUZZ = 1.5 * DIT;   // dots buzz a bit longer than a dit, to be felt (timing unchanged)
   let morseTimer;
 
   // Screen while sending: the character big on the left, its code as a column on the
-  // right, read top to bottom (dots a bit under half a dash long). Elements are
-  // outlined, and fill in as each one buzzes.
+  // right, read top to bottom (dots a bit under half a dash long). A prosign instead
+  // has its name (with overbar) on top and one row per letter underneath. Elements
+  // are outlined, and fill in as each one buzzes.
   const EH = 28, DOT = 32, DASH = 72, SP = 6, MX = 96;   // px: element height, widths, gap, column x
-  const eh = code => Math.min(EH, (176 - SP * (code.length - 1)) / code.length | 0);  // 6 fit
-  const elY = function(code) {               // top y of each element, column centred
-    const h = eh(code);
-    let y = (176 - code.length * h - SP * (code.length - 1)) >> 1;
-    return code.split("").map(() => { const y0 = y; y += h + SP; return y0; });
+  const RH = 20, RG = 8, RDOT = 22, RDASH = 48, RSP = 6; // px: prosign rows
+  let boxTok, boxList;
+  const boxes = function(tok) {              // element rectangles for a character, cached
+    if (tok == boxTok) return boxList;
+    const out = [];
+    if (tok.length > 1) {                     // prosign: a row per letter, centred
+      const parts = tok.slice(1, -1).split("").map(c => CODE[c]);
+      let y = 74 + ((102 - parts.length * RH - (parts.length - 1) * RG) >> 1);
+      parts.forEach(code => {
+        let x = (176 - code.split("").reduce((a, e) => a + (e == "." ? RDOT : RDASH), 0)
+                 - RSP * (code.length - 1)) >> 1;
+        code.split("").forEach(e => {
+          const w = e == "." ? RDOT : RDASH;
+          out.push({ x: x, y: y, x2: x + w - 1, y2: y + RH - 1, r: RH >> 1 });
+          x += w + RSP;
+        });
+        y += RH + RG;
+      });
+    } else {                                  // a column on the right
+      const code = CODE[tok];
+      const h = Math.min(EH, (176 - SP * (code.length - 1)) / code.length | 0);   // 6 fit
+      let y = (176 - code.length * h - SP * (code.length - 1)) >> 1;
+      code.split("").forEach(e => {
+        out.push({ x: MX, y: y, x2: MX + (e == "." ? DOT : DASH) - 1, y2: y + h - 1, r: h >> 1 });
+        y += h + SP;
+      });
+    }
+    boxTok = tok; boxList = out;
+    return out;
   };
-  const drawElement = function(code, i, filled) {
-    const h = eh(code), y = elY(code)[i], w = code[i] == "." ? DOT : DASH, r = h >> 1;
-    const box = { x: MX, y: y, x2: MX + w - 1, y2: y + h - 1, r: r };
+  const drawElement = function(tok, i, filled) {
+    const b = boxes(tok)[i];
+    const box = { x: b.x, y: b.y, x2: b.x2, y2: b.y2, r: b.r };
     if (filled) g.fillRect(box);
     else { g.clearRect(box); g.drawRect(box);
            box.x++; box.y++; box.x2--; box.y2--; box.r--; g.drawRect(box); }   // 2px outline
   };
-  const drawChar = function(ch, code) {
+  const drawLabel = function(tok) {           // the big character, or the prosign name
+    if (tok.length > 1) g.drawImage(img("bigclock.pro.img", PROS.indexOf(tok.slice(1, -1))), 2, 4);
+    else g.drawImage(charImg(tok), 4, 46);
+  };
+  const drawChar = function(tok) {
     g.reset().clear();
-    if (!ch) return;                          // word gap: blank screen
-    g.drawImage(charImg(ch), 4, 46);
-    for (let i = 0; i < code.length; i++) drawElement(code, i, false);
+    if (!tok) return;                         // word gap: blank screen
+    drawLabel(tok);
+    for (let i = 0; i < CODE[tok].length; i++) drawElement(tok, i, false);
   };
 
   let savedOpts;
@@ -211,12 +244,17 @@
     const add = function(text) {
     text.split(" ").forEach((word, wi, words) => {
       if (wi) steps.push({ ch: "", on: 0, off: WORD });
-      word.split("").forEach((ch, ci) => {
+      const toks = [];                        // characters, with "<SK>" etc. as one
+      for (let k = 0; k < word.length; k++) {
+        if (word[k] == "<") { const j = word.indexOf(">", k); toks.push(word.substring(k, j + 1)); k = j; }
+        else toks.push(word[k]);
+      }
+      toks.forEach((ch, ci) => {
         const code = CODE[ch] || "";
         code.split("").forEach((e, i) => {
           const last = i == code.length - 1;
           steps.push({ ch: ch, code: code, i: i, on: e == "." ? DIT : DAH,
-                       off: !last ? GAP : ci < word.length - 1 ? LETTER : 0 });
+                       off: !last ? GAP : ci < toks.length - 1 ? LETTER : 0 });
         });
       });
     });
@@ -243,8 +281,8 @@
       after(s.on + s.off);
       if (!s.ch) { if (!s.hold) drawChar(""); }
       else {
-        if (s.i == 0) drawChar(s.ch, s.code);
-        drawElement(s.code, s.i, true);
+        if (s.i == 0) drawChar(s.ch);
+        drawElement(s.ch, s.i, true);
       }
     };
     morseTimer = setTimeout(next, 300);       // a moment to look at the watch
