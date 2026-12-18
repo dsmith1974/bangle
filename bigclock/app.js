@@ -2,6 +2,9 @@
 // Screen 1: 24-hour time as four huge digits, hours above minutes.
 // Screen 2: day name (e.g. THU) over month-day (e.g. 12-17).
 // Screen 3: battery gauge with a lightning bolt, over the percentage (e.g. 74%).
+// Screen 4: Koch Morse trainer. Level number over the newest character (e.g. 2 over M).
+//   Swipe up/down to change level; tap to start random 5-character groups from the
+//   first <level> Koch characters (shown big as they buzz); tap or press to stop.
 // Swipe left or right to change screen; it stays on the screen you left it on.
 // The clock takes the button over: a quick press only wakes the watch (light on),
 // a double click buzzes the screen in Morse code, showing each character big with its
@@ -70,7 +73,27 @@
     return { morse: "" + pct, wait: 60000 };
   };
 
-  const PAGES = [clockPage, datePage, batteryPage];
+  // Koch order as in G4FON / IZ2UUF trainers (40 characters)
+  const KOCH = "KMRSUAPTLOWI.NJEF0YV,G5/Q9ZH38B?427C1D6X";
+  let level = Math.max(1, Math.min(KOCH.length, cfg.koch || 2));
+  const charImg = function(ch) {
+    if (ch >= "0" && ch <= "9") return img("bigclock.img", +ch);
+    if (ch >= "A" && ch <= "Z") return img("bigclock.abc.img", ch.charCodeAt(0) - 65);
+    return img("bigclock.abc.img", 26 + ".,/?=".indexOf(ch));
+  };
+  const kochPage = function() {
+    drawDigits("" + level, 6);
+    g.drawImage(charImg(KOCH[level - 1]), 45, 84);
+    return { morse: level + " " + KOCH[level - 1], wait: 3600000 };
+  };
+  const kochGroups = function() {           // 5 random characters from the set
+    let t = "";
+    for (let i = 0; i < 5; i++) t += KOCH[Math.random() * level | 0];
+    return t;
+  };
+
+  const PAGES = [clockPage, datePage, batteryPage, kochPage];
+  const KOCH_PAGE = 3;
   let shown;
 
   const draw = function() {
@@ -92,7 +115,8 @@
     A: ".-", B: "-...", C: "-.-.", D: "-..", E: ".", F: "..-.", G: "--.",
     H: "....", I: "..", J: ".---", K: "-.-", L: ".-..", M: "--", N: "-.",
     O: "---", P: ".--.", Q: "--.-", R: ".-.", S: "...", T: "-", U: "..-",
-    V: "...-", W: ".--", X: "-..-", Y: "-.--", Z: "--.."
+    V: "...-", W: ".--", X: "-..-", Y: "-.--", Z: "--..",
+    ".": ".-.-.-", ",": "--..--", "/": "-..-.", "?": "..--..", "=": "-...-"
   };
   const DIT = 100, DAH = 3 * DIT, GAP = DIT, LETTER = 5 * DIT, WORD = 12 * DIT;
   let morseTimer;
@@ -101,13 +125,15 @@
   // right, read top to bottom (dots a bit under half a dash long). Elements are
   // outlined, and fill in as each one buzzes.
   const EH = 28, DOT = 32, DASH = 72, SP = 6, MX = 96;   // px: element height, widths, gap, column x
+  const eh = code => Math.min(EH, (176 - SP * (code.length - 1)) / code.length | 0);  // 6 fit
   const elY = function(code) {               // top y of each element, column centred
-    let y = (176 - code.length * EH - SP * (code.length - 1)) >> 1;
-    return code.split("").map(() => { const y0 = y; y += EH + SP; return y0; });
+    const h = eh(code);
+    let y = (176 - code.length * h - SP * (code.length - 1)) >> 1;
+    return code.split("").map(() => { const y0 = y; y += h + SP; return y0; });
   };
   const drawElement = function(code, i, filled) {
-    const y = elY(code)[i], w = code[i] == "." ? DOT : DASH, r = EH / 2;
-    const box = { x: MX, y: y, x2: MX + w - 1, y2: y + EH - 1, r: r };
+    const h = eh(code), y = elY(code)[i], w = code[i] == "." ? DOT : DASH, r = h >> 1;
+    const box = { x: MX, y: y, x2: MX + w - 1, y2: y + h - 1, r: r };
     if (filled) g.fillRect(box);
     else { g.clearRect(box); g.drawRect(box);
            box.x++; box.y++; box.x2--; box.y2--; box.r--; g.drawRect(box); }   // 2px outline
@@ -115,8 +141,7 @@
   const drawChar = function(ch, code) {
     g.reset().clear();
     if (!ch) return;                          // word gap: blank screen
-    const im = ch >= "A" ? img("bigclock.abc.img", ch.charCodeAt(0) - 65) : img("bigclock.img", +ch);
-    g.drawImage(im, 4, 46);
+    g.drawImage(charImg(ch), 4, 46);
     for (let i = 0; i < code.length; i++) drawElement(code, i, false);
   };
 
@@ -143,9 +168,14 @@
     if (was) draw();
   };
 
+  // text: a string, or a function giving the next group (trainer: runs until stopped,
+  // or 10 minutes at most)
   const playMorse = function(text) {
+    const more = typeof text == "function" ? text : undefined;
+    const until = Date.now() + 600000;
     // steps: { ch, code, i (element), on, off }; ch "" = a word gap
-    const steps = [];
+    let steps = [];
+    const add = function(text) {
     text.split(" ").forEach((word, wi, words) => {
       if (wi) steps.push({ ch: "", on: 0, off: WORD });
       word.split("").forEach((ch, ci) => {
@@ -157,9 +187,15 @@
         });
       });
     });
+    };
+    add(more ? more() : text);
     lightOn();
     let n = 0;
     const next = function() {
+      if (n >= steps.length && more && Date.now() < until) {   // next training group
+        steps = [{ ch: "", on: 0, off: WORD }]; n = 0;
+        add(more());
+      }
       if (n >= steps.length) {                // done: back to the normal screen
         morseTimer = setTimeout(function() { morseTimer = undefined; lightRestore(); draw(); }, 800);
         return;
@@ -207,8 +243,21 @@
     if (!locked) { hideWidgets(); setTimeout(draw, 50); }
   };
 
-  const onSwipe = function(lr) {
-    if (!lr) return;                          // ignore up/down
+  const onTouch = function() {
+    if (morseTimer) stopMorse();
+    else if (page == KOCH_PAGE) playMorse(kochGroups);
+  };
+
+  const onSwipe = function(lr, ud) {
+    if (!lr) {                                // up/down: Koch level
+      if (page == KOCH_PAGE && ud && !morseTimer) {
+        level = Math.max(1, Math.min(KOCH.length, level - ud));   // swipe up = harder
+        cfg.koch = level;
+        S.writeJSON("bigclock.json", cfg);
+        draw();
+      }
+      return;
+    }
     stopMorse();
     page = (page + PAGES.length - lr) % PAGES.length;
     cfg.page = page;
@@ -219,6 +268,7 @@
   const onCharging = function() { if (page == 2) draw(); };
   Bangle.on("charging", onCharging);
   Bangle.on("swipe", onSwipe);
+  Bangle.on("touch", onTouch);
   Bangle.on("lock", onLock);
   Bangle.setUI({
     mode: "custom",
@@ -232,6 +282,7 @@
       delete global.bigclockMorse;
       Bangle.setOptions({ btnLoadTimeout: 1500 });
       Bangle.removeListener("swipe", onSwipe);
+      Bangle.removeListener("touch", onTouch);
       Bangle.removeListener("lock", onLock);
       Bangle.removeListener("charging", onCharging);
     }

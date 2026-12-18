@@ -59,16 +59,19 @@ def digit_images(w, h, extra=""):
     return out
 
 
-def word_images(words, w, h):
-    """Whole words, all at one scale (set by the widest), each centred in w x h."""
+def word_images(words, w, h, scale_from=None, boost=1.0):
+    """Whole words, all at one scale (set by the widest of scale_from, default words),
+    each centred in w x h."""
     font = ImageFont.truetype(FONT, 400)
     gl = {wd: glyph(wd, font) for wd in words}
-    gw = max(g.width for g in gl.values())
-    gh = max(g.height for g in gl.values())
+    ref = [glyph(wd, font) for wd in scale_from] if scale_from else list(gl.values())
+    gw = max(g.width for g in ref)
+    gh = max(g.height for g in ref)
     sx, sy = fit_scales(gw, gh, w, h)
     out = {}
     for wd, g in gl.items():
-        nw, nh = round(g.width * sx), round(g.height * sy)
+        k = min(boost, (w - 2) / (g.width * sx), (h - 2) / (g.height * sy))   # grow, but fit
+        nw, nh = round(g.width * sx * k), round(g.height * sy * k)
         cell = Image.new("L", (w, h), 0)
         cell.paste(g.resize((nw, nh), Image.LANCZOS), ((w - nw) // 2, (h - nh) // 2))
         out[wd] = to_1bit(cell)
@@ -127,9 +130,16 @@ def main():
     print("day", day_im["WED"].size, "date digit", date_im["0"].size, "dash", date_im["-"].size)
 
     # Morse read-out: big A-Z, the same size as the clock digits (one scale for all)
+    # then the Koch symbols . , / ? = at the same scale as the letters (indices 26-30)
     letters = [chr(c) for c in range(65, 91)]
+    syms = list(".,/?=")
     abc = word_images(letters, W, H)
-    (OUT / "abc.img").write_bytes(b"".join(to_espruino(abc[c]) for c in letters))
+    abc.update(word_images(syms, W, H, scale_from=letters, boost=2.2))
+    (OUT / "abc.img").write_bytes(b"".join(to_espruino(abc[c]) for c in letters + syms))
+    sheet = Image.new("1", (W * 6, H), 0)
+    for i, c in enumerate("KMR" + "".join(syms[:3])):
+        sheet.paste(abc[c], (i * W, 0))
+    sheet.convert("RGB").save(OUT / "preview" / "koch-chars.png")
 
     pv = OUT / "preview"
     pv.mkdir(exist_ok=True)
