@@ -2,8 +2,8 @@
   "id": "bigclock",
   "name": "Big Clock",
   "shortName": "Big Clock",
-  "version": "0.07",
-  "description": "24-hour time as four huge Atkinson Hyperlegible digits, hours above minutes. Swipe left/right for the day (THU) over month-day (12-17). Hold the button to feel the screen in Morse code. A third screen shows a battery gauge and percentage.",
+  "version": "0.08",
+  "description": "24-hour time as four huge Atkinson Hyperlegible digits. Swipe for day + MM-DD and a battery gauge. Double-click the button to feel and see the screen in Morse code.",
   "icon": "app.png",
   "type": "clock",
   "tags": "clock",
@@ -39,6 +39,10 @@
     {
       "name": "bigclock.pct.img",
       "url": "pct.img"
+    },
+    {
+      "name": "bigclock.abc.img",
+      "url": "abc.img"
     }
   ],
   "data": [

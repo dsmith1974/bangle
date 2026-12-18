@@ -126,6 +126,11 @@ def main():
     (OUT / "pct.img").write_bytes(to_espruino(date_im["%"]))
     print("day", day_im["WED"].size, "date digit", date_im["0"].size, "dash", date_im["-"].size)
 
+    # Morse read-out: big A-Z, the same size as the clock digits (one scale for all)
+    letters = [chr(c) for c in range(65, 91)]
+    abc = word_images(letters, W, H)
+    (OUT / "abc.img").write_bytes(b"".join(to_espruino(abc[c]) for c in letters))
+
     pv = OUT / "preview"
     pv.mkdir(exist_ok=True)
     preview(digits, "1820", (255, 255, 255), (0, 0, 0), pv / "dark-1820.png")

@@ -4,8 +4,9 @@
 // Screen 3: battery gauge with a lightning bolt, over the percentage (e.g. 74%).
 // Swipe left or right to change screen; it stays on the screen you left it on.
 // The clock takes the button over: a quick press only wakes the watch (light on),
-// hold half a second to feel the screen in Morse code (any press stops it),
-// hold 3 seconds for the app list. The widget bar is hidden.
+// a double click buzzes the screen in Morse code, showing each character big with its
+// dots and dashes filling in underneath (any press stops it), and holding 3 seconds
+// opens the app list. The widget bar is hidden.
 // Font: Atkinson Hyperlegible Next ExtraBold.
 {
   const S = require("Storage");
@@ -74,6 +75,10 @@
 
   const draw = function() {
     if (timer) clearTimeout(timer);
+    if (morseTimer) {                         // Morse is using the screen: try again soon
+      timer = setTimeout(function() { timer = undefined; draw(); }, 1000);
+      return;
+    }
     g.reset().clear();
     shown = PAGES[page](new Date());
     timer = setTimeout(function() { timer = undefined; draw(); }, shown.wait);
@@ -92,49 +97,104 @@
   const DIT = 100, DAH = 3 * DIT, GAP = DIT, LETTER = 5 * DIT, WORD = 12 * DIT;
   let morseTimer;
 
+  // Screen while sending: the character big at the top, its code underneath.
+  // Elements are outlined, and fill in as each one buzzes.
+  const DOT = 16, DASH = 30, SP = 6, MY = 132;   // sizes in pixels, row centre y
+  const elX = function(code) {               // left x of each element, centred
+    const w = code.split("").reduce((a, e) => a + (e == "." ? DOT : DASH), 0) + SP * (code.length - 1);
+    let x = (176 - w) >> 1;
+    return code.split("").map(e => { const x0 = x; x += (e == "." ? DOT : DASH) + SP; return x0; });
+  };
+  const drawElement = function(code, i, filled) {
+    const x = elX(code)[i], w = code[i] == "." ? DOT : DASH, r = DOT / 2;
+    const y0 = MY - r, y1 = MY + r - 1;
+    if (filled) g.fillRect({ x: x, y: y0, x2: x + w - 1, y2: y1, r: r });
+    else { g.clearRect({ x: x, y: y0, x2: x + w - 1, y2: y1, r: r });
+           g.drawRect({ x: x, y: y0, x2: x + w - 1, y2: y1, r: r }); }
+  };
+  const drawChar = function(ch, code) {
+    g.reset().clear();
+    if (!ch) return;                          // word gap: blank screen
+    const im = ch >= "A" ? img("bigclock.abc.img", ch.charCodeAt(0) - 65) : img("bigclock.img", +ch);
+    g.drawImage(im, 45, 8);
+    for (let i = 0; i < code.length; i++) drawElement(code, i, false);
+  };
+
+  let savedOpts;
+  const lightOn = function() {
+    if (!savedOpts) {
+      const o = Bangle.getOptions();
+      savedOpts = { backlightTimeout: o.backlightTimeout, lockTimeout: o.lockTimeout };
+      Bangle.setOptions({ backlightTimeout: 0, lockTimeout: 0 });   // stay lit while sending
+    }
+    Bangle.setLocked(false);
+    Bangle.setLCDPower(1);
+  };
+  const lightRestore = function() {
+    if (savedOpts) { Bangle.setOptions(savedOpts); savedOpts = undefined; }
+  };
+
   const stopMorse = function() {
+    const was = !!morseTimer;
     if (morseTimer) clearTimeout(morseTimer);
     morseTimer = undefined;
     Bangle.buzz(0);
+    lightRestore();
+    if (was) draw();
   };
 
   const playMorse = function(text) {
-    const steps = [];                         // [buzz ms, silence ms after]
+    // steps: { ch, code, i (element), on, off }; ch "" = a word gap
+    const steps = [];
     text.split(" ").forEach((word, wi, words) => {
+      if (wi) steps.push({ ch: "", on: 0, off: WORD });
       word.split("").forEach((ch, ci) => {
-        const els = (CODE[ch] || "").split("");
-        els.forEach((e, ei) => {
-          const last = ei == els.length - 1;
-          steps.push([e == "." ? DIT : DAH,
-            !last ? GAP : ci < word.length - 1 ? LETTER : wi < words.length - 1 ? WORD : 0]);
+        const code = CODE[ch] || "";
+        code.split("").forEach((e, i) => {
+          const last = i == code.length - 1;
+          steps.push({ ch: ch, code: code, i: i, on: e == "." ? DIT : DAH,
+                       off: !last ? GAP : ci < word.length - 1 ? LETTER : 0 });
         });
       });
     });
-    let i = 0;
+    lightOn();
+    let n = 0;
     const next = function() {
-      if (i >= steps.length) { morseTimer = undefined; return; }
-      const s = steps[i++];
-      Bangle.buzz(s[0], 1);
-      morseTimer = setTimeout(next, s[0] + s[1]);
+      if (n >= steps.length) {                // done: back to the normal screen
+        morseTimer = setTimeout(function() { morseTimer = undefined; lightRestore(); draw(); }, 800);
+        return;
+      }
+      const s = steps[n++];
+      if (!s.ch) drawChar("");
+      else {
+        if (s.i == 0) drawChar(s.ch, s.code);
+        drawElement(s.code, s.i, true);
+        Bangle.buzz(s.on, 1);
+      }
+      morseTimer = setTimeout(next, s.on + s.off);
     };
-    next();
+    morseTimer = setTimeout(next, 300);       // a moment to look at the watch
+    g.reset().clear();
   };
 
   // ---- button (taken over from the firmware's own handling)
-  const HOLD = 500, LONG = 3000;              // ms: Morse, app list
-  let holdTimer, longTimer;
+  const DOUBLE = 1600, LONG = 3000;           // ms: second click within, hold for app list
+  let lastPress = 0, longTimer;
   const morseNow = function() { stopMorse(); if (shown) playMorse(shown.morse); };
   const clearTimers = function() {
-    if (holdTimer) clearTimeout(holdTimer);
     if (longTimer) clearTimeout(longTimer);
-    holdTimer = longTimer = undefined;
+    longTimer = undefined;
   };
   const onBtn = function(e) {
     clearTimers();
-    if (!e.state) return;                     // released: nothing more to do
-    if (morseTimer) { stopMorse(); return; }  // a press during Morse just stops it
-    holdTimer = setTimeout(function() { holdTimer = undefined; morseNow(); }, HOLD);
-    longTimer = setTimeout(function() { longTimer = undefined; stopMorse(); Bangle.showLauncher(); }, LONG);
+    if (!e.state) return;                     // released
+    if (morseTimer) { stopMorse(); lastPress = 0; return; }   // any press stops Morse
+    const now = Date.now();
+    if (now - lastPress < DOUBLE) { lastPress = 0; morseNow(); return; }
+    lastPress = now;
+    longTimer = setTimeout(function() {
+      longTimer = undefined; lastPress = 0; Bangle.showLauncher();
+    }, LONG);
   };
   global.bigclockMorse = morseNow;            // lets the computer trigger it for testing
 
