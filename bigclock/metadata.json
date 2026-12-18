@@ -2,7 +2,7 @@
   "id": "bigclock",
   "name": "Big Clock",
   "shortName": "Big Clock",
-  "version": "0.11",
+  "version": "0.13",
   "description": "24-hour time as four huge Atkinson Hyperlegible digits. Swipe for day + MM-DD and a battery gauge. Double-click the button to feel and see the screen in Morse code.",
   "icon": "app.png",
   "type": "clock",

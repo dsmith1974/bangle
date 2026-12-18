@@ -3,8 +3,9 @@
 // Screen 2: day name (e.g. THU) over month-day (e.g. 12-17).
 // Screen 3: battery gauge with a lightning bolt, over the percentage (e.g. 74%).
 // Screen 4: Koch Morse trainer. Level number over the newest character (e.g. 2 over M).
-//   Swipe up/down to change level; tap to start random 5-character groups from the
-//   first <level> Koch characters (shown big as they buzz); tap or press to stop.
+//   Swipe up/down to change level; press the button (or tap) to start random
+//   5-character groups from the first <level> Koch characters, shown big as they buzz,
+//   with the light on; press again (or tap) to stop.
 // Swipe left or right to change screen; it stays on the screen you left it on.
 // The clock takes the button over: a quick press only wakes the watch (light on),
 // a double click buzzes the screen in Morse code, showing each character big with its
@@ -107,8 +108,8 @@
     timer = setTimeout(function() { timer = undefined; draw(); }, shown.wait);
   };
 
-  // ---- Morse code on the vibration motor. 12 wpm elements, extra space between
-  // letters and words (Farnsworth) so each character is easy to feel.
+  // ---- Morse code on the vibration motor, 20 wpm with standard spacing
+  // (dit = 1200 / wpm ms; gaps 1, 3 and 7 dits), the IZ2UUF trainer's default.
   const CODE = {
     "0": "-----", "1": ".----", "2": "..---", "3": "...--", "4": "....-",
     "5": ".....", "6": "-....", "7": "--...", "8": "---..", "9": "----.",
@@ -118,7 +119,7 @@
     V: "...-", W: ".--", X: "-..-", Y: "-.--", Z: "--..",
     ".": ".-.-.-", ",": "--..--", "/": "-..-.", "?": "..--..", "=": "-...-"
   };
-  const DIT = 100, DAH = 3 * DIT, GAP = DIT, LETTER = 5 * DIT, WORD = 12 * DIT;
+  const WPM = 20, DIT = 1200 / WPM, DAH = 3 * DIT, GAP = DIT, LETTER = 3 * DIT, WORD = 7 * DIT;
   let morseTimer;
 
   // Screen while sending: the character big on the left, its code as a column on the
@@ -154,6 +155,7 @@
     }
     Bangle.setLocked(false);
     Bangle.setLCDPower(1);
+    if (Bangle.setBacklight) Bangle.setBacklight(1);
   };
   const lightRestore = function() {
     if (savedOpts) { Bangle.setOptions(savedOpts); savedOpts = undefined; }
@@ -190,7 +192,11 @@
     };
     add(more ? more() : text);
     lightOn();
-    let n = 0;
+    let n = 0, due;                        // when the next step should start
+    const after = function(ms) {           // keep to the clock, so drawing time isn't added
+      due += ms;
+      morseTimer = setTimeout(next, Math.max(0, due - Date.now()));
+    };
     const next = function() {
       if (n >= steps.length && more && Date.now() < until) {   // next training group
         steps = [{ ch: "", on: 0, off: WORD }]; n = 0;
@@ -201,13 +207,14 @@
         return;
       }
       const s = steps[n++];
+      if (due === undefined) due = Date.now();
+      if (s.on) Bangle.buzz(s.on, 1);         // buzz first, draw while it buzzes
+      after(s.on + s.off);
       if (!s.ch) drawChar("");
       else {
         if (s.i == 0) drawChar(s.ch, s.code);
         drawElement(s.code, s.i, true);
-        Bangle.buzz(s.on, 1);
       }
-      morseTimer = setTimeout(next, s.on + s.off);
     };
     morseTimer = setTimeout(next, 300);       // a moment to look at the watch
     g.reset().clear();
@@ -225,6 +232,12 @@
     clearTimers();
     if (!e.state) return;                     // released
     if (morseTimer) { stopMorse(); lastPress = 0; return; }   // any press stops Morse
+    if (page == KOCH_PAGE) {                  // Koch screen: one press starts training
+      lastPress = 0;
+      playMorse(kochGroups);
+      longTimer = setTimeout(function() { longTimer = undefined; stopMorse(); Bangle.showLauncher(); }, LONG);
+      return;
+    }
     const now = Date.now();
     if (now - lastPress < DOUBLE) { lastPress = 0; morseNow(); return; }
     lastPress = now;
